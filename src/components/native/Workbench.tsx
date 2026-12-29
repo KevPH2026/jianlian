@@ -307,7 +307,7 @@ export function Workbench() {
       const res = await fetch("/api/outreach/nod", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brandId: brand.id, body, subject: brand.draftSubject }),
+        body: JSON.stringify({ brandId: brand.id, body, subject: brand.draftSubject, channel }),
       });
       const data = await res.json();
       if (!res.ok) {
