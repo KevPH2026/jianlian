@@ -8,10 +8,28 @@ export async function GET() {
   const { error } = await requireAdmin();
   if (error) return error;
   const users = await prisma.user.findMany({
-    select: { id: true, email: true, name: true, role: true, createdAt: true },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      role: true,
+      createdAt: true,
+      setting: { select: { smtpHost: true, smtpFrom: true, smtpPass: true } },
+    },
     orderBy: { createdAt: "desc" },
   });
-  return NextResponse.json({ users });
+  return NextResponse.json({
+    users: users.map((u) => ({
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      role: u.role,
+      createdAt: u.createdAt,
+      smtpBound: Boolean(u.setting?.smtpHost),
+      smtpFrom: u.setting?.smtpFrom || "",
+      smtpHasPass: Boolean(u.setting?.smtpPass),
+    })),
+  });
 }
 
 export async function POST(req: NextRequest) {

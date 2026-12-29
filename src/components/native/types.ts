@@ -7,6 +7,9 @@ export type Brand = {
   sources: string[];
   contactHint: string;
   email: string | null;
+  phone: string | null;
+  whatsappStatus: string;
+  sendChannel: string;
   needContact: boolean;
   suggestKeep: boolean;
   decision: string | null;
@@ -57,4 +60,7 @@ export type View =
   | "followup"
   | "book"
   | "handoff"
-  | "empty";
+  | "empty"
+  | "wa_launch";
+
+export type SendChannel = "email" | "whatsapp";

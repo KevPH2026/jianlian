@@ -57,7 +57,7 @@ export default function LoginPage() {
         >
           {loading ? "登录中…" : "登录"}
         </button>
-        <p className="mt-4 text-xs text-slate-400">默认账号 admin@jianlian.local / admin12345</p>
+        <p className="mt-4 text-xs text-slate-400">账号由管理员开通。默认管理员 admin@jianlian.local / admin12345</p>
       </form>
     </div>
   );

@@ -216,6 +216,12 @@ model Setting {
   waVerifyToken   String   @default("jianlian-verify")
   waApiVersion    String   @default("v21.0")
   mcpEndpointUrl  String   @default("")
+  smtpHost        String   @default("")
+  smtpPort        String   @default("587")
+  smtpUser        String   @default("")
+  smtpPass        String   @default("")
+  smtpFrom        String   @default("")
+  smtpSecure      Boolean  @default(false)
   updatedAt       DateTime @updatedAt
 
   @@index([waVerifyToken])
@@ -262,6 +268,9 @@ model OutreachBrand {
   sources       String[]  @default([])
   contactHint   String    @default("")
   email         String?
+  phone         String?
+  whatsappStatus String   @default("unknown")
+  sendChannel   String    @default("")
   needContact   Boolean   @default(false)
   suggestKeep   Boolean   @default(true)
   decision      String?

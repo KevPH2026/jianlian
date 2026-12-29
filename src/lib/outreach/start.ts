@@ -29,6 +29,9 @@ async function serializeBrand(id: string) {
     sources: b.sources,
     contactHint: b.contactHint,
     email: b.email,
+    phone: b.phone ?? null,
+    whatsappStatus: b.whatsappStatus || "unknown",
+    sendChannel: b.sendChannel || "",
     needContact: b.needContact,
     suggestKeep: b.suggestKeep,
     decision: b.decision,
@@ -104,7 +107,11 @@ export async function startOutreach(userId: string, rawInput: string): Promise<S
     const brands = [];
     for (let i = 0; i < parsed.rows.length; i++) {
       const row = parsed.rows[i];
-      const needContact = !row.email;
+      const needContact = !row.email && !row.phone;
+      const hintParts = [
+        row.email ? "名单里的邮箱" : "",
+        row.phone ? "名单里的手机号" : "",
+      ].filter(Boolean);
       const b = await prisma.outreachBrand.create({
         data: {
           runId: run.id,
@@ -112,21 +119,44 @@ export async function startOutreach(userId: string, rawInput: string): Promise<S
           meta: row.company || "来自名单",
           who: row.note || "你贴进的名单里的品牌或联系人。",
           why: needContact
-            ? "名单里没有可靠邮箱，留下后先补全，补全前不写稿。"
-            : "来自你的名单，有邮箱，可以留下后写稿。",
+            ? "名单里没有可靠邮箱或手机号，留下后先补全，补全前不写稿。"
+            : row.email
+              ? "来自你的名单，有邮箱，可以留下后写稿。"
+              : "来自你的名单，有手机号，可用 WhatsApp 拉起（需你自己点发送）。",
           sources: ["你贴进的名单"],
-          contactHint: row.email ? "名单里的邮箱" : "",
+          contactHint: hintParts.join(" · "),
           email: row.email || null,
+          phone: row.phone || null,
+          whatsappStatus: "unknown",
           needContact,
           suggestKeep: !needContact,
           isDemo: false,
-          draftSubject: "",
+          draftSubject: row.email ? `关于 ${row.name}` : "",
           draftBody: "",
           draftEvidence: [],
           sortOrder: i,
           sendStatus: "none",
         },
       });
+      if (!needContact) {
+        const draftBody = [
+          `你好，`,
+          "",
+          `看到 ${row.name}，想简单聊聊是否合适继续。大约 20 分钟即可。`,
+          "",
+          "方便的话回我一个合适的时间。",
+        ].join("\n");
+        await prisma.outreachBrand.update({
+          where: { id: b.id },
+          data: {
+            draftSubject: row.email ? `关于 ${row.name}` : "WhatsApp 建联",
+            draftBody,
+            draftEvidence: ["来自你贴进的名单"],
+            sendStatus: "draft",
+            suggestKeep: true,
+          },
+        });
+      }
       brands.push(await serializeBrand(b.id));
     }
 
@@ -170,7 +200,11 @@ export async function startOutreach(userId: string, rawInput: string): Promise<S
     const brands = [];
     for (let i = 0; i < library.length; i++) {
       const c = library[i];
-      const needContact = !c.email;
+      const needContact = !c.email && !c.phone;
+      const hintParts = [
+        c.email ? "库里的邮箱" : "",
+        c.phone ? "库里的手机号" : "",
+      ].filter(Boolean);
       const b = await prisma.outreachBrand.create({
         data: {
           runId: run.id,
@@ -178,10 +212,12 @@ export async function startOutreach(userId: string, rawInput: string): Promise<S
           name: c.company || c.name,
           meta: [c.title, c.country].filter(Boolean).join(" · ") || "库里已有",
           who: `${c.name}${c.company ? ` · ${c.company}` : ""}${c.productInterest ? `。关注：${c.productInterest}` : ""}`,
-          why: needContact ? "库里没有邮箱，待补全。" : "库里已有，可以继续联系。",
+          why: needContact ? "库里没有邮箱和手机号，待补全。" : "库里已有，可以继续联系。",
           sources: ["库"],
-          contactHint: c.email ? "库里的邮箱" : "",
+          contactHint: hintParts.join(" · "),
           email: c.email,
+          phone: c.phone,
+          whatsappStatus: "unknown",
           needContact,
           suggestKeep: !needContact,
           isDemo: false,

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
-import type { Brand, PendingItem, RunPayload, View } from "./types";
+import type { Brand, PendingItem, RunPayload, SendChannel, View } from "./types";
 import { toast, ToastHost } from "./toast";
+import { buildWhatsAppLaunchUrls, whatsappLaunchGate } from "@/lib/outreach/channels";
 
 function chipsFor(q: string): string[] {
   const t = q.trim();
@@ -82,6 +83,14 @@ export function Workbench() {
   const [mcpOpen, setMcpOpen] = useState(false);
   const [mcpUrl, setMcpUrl] = useState("");
   const [mcpSaved, setMcpSaved] = useState(false);
+  const [emailBound, setEmailBound] = useState(false);
+  const [emailFrom, setEmailFrom] = useState("");
+  const [channel, setChannel] = useState<SendChannel>("email");
+  const [waLaunch, setWaLaunch] = useState<{
+    appUrl: string;
+    webUrl: string;
+    warnUnknown: boolean;
+  } | null>(null);
   const [notice, setNotice] = useState("");
   const [searchStatus, setSearchStatus] = useState("正在核对");
   const [dragX, setDragX] = useState(0);
@@ -101,6 +110,14 @@ export function Workbench() {
     setPending(data.items || []);
   }, []);
 
+  const loadChannels = useCallback(async () => {
+    const res = await fetch("/api/outreach/channels");
+    if (!res.ok) return;
+    const data = await res.json();
+    setEmailBound(Boolean(data.email?.bound));
+    setEmailFrom(data.email?.from || "");
+  }, []);
+
   const loadMcp = useCallback(async () => {
     const res = await fetch("/api/outreach/mcp");
     if (!res.ok) return;
@@ -114,7 +131,8 @@ export function Workbench() {
   useEffect(() => {
     loadPending();
     loadMcp();
-  }, [loadPending, loadMcp]);
+    loadChannels();
+  }, [loadPending, loadMcp, loadChannels]);
 
   useEffect(() => {
     return () => {
@@ -186,6 +204,16 @@ export function Workbench() {
     } else if (brand.sendStatus === "booked") {
       setDraftHtml(bodyToHtml(brand.handoffBrief || ""));
       setView("handoff");
+    } else if (brand.sendStatus === "wa_ready") {
+      setDraftHtml(bodyToHtml(brand.draftBody || ""));
+      const gate = whatsappLaunchGate({ phone: brand.phone, whatsappStatus: brand.whatsappStatus });
+      if (gate.ok) {
+        const urls = buildWhatsAppLaunchUrls({ phoneDigits: gate.phoneDigits, text: brand.draftBody || "" });
+        setWaLaunch({ ...urls, warnUnknown: gate.warnUnknown });
+      } else {
+        setWaLaunch(null);
+      }
+      setView("wa_launch");
     } else if (brand.sendStatus === "waiting" || brand.sendStatus === "sent") {
       setDraftHtml(bodyToHtml(brand.draftBody || ""));
       setView("waiting");
@@ -295,12 +323,25 @@ export function Workbench() {
                 followupBody: fromFollowup ? "" : b.followupBody,
                 sendStatus: data.sendStatus,
                 dryRun: data.dryRun,
+                sendChannel: data.channel || channel,
               }
             : b
         )
       );
       toast(data.message || "已点头");
-      const timeText = [brand.replyRead || '', brand.replyDraft || '', brand.bookingNote || ''].join(' ');
+      if (data.channel === "whatsapp" && data.whatsappLaunch) {
+        setWaLaunch(data.whatsappLaunch);
+        try {
+          window.location.href = data.whatsappLaunch.appUrl;
+        } catch {
+          /* ignore */
+        }
+        setView("wa_launch");
+        loadPending();
+        return;
+      }
+      setWaLaunch(null);
+      const timeText = [brand.replyRead || "", brand.replyDraft || "", brand.bookingNote || ""].join(" ");
       const wantBook =
         fromReply &&
         /下周|周[一二三四五六日天]|\d{1,2}\s*[:：]\s*\d{2}|有空|给了时间|定在/.test(timeText);
@@ -308,7 +349,7 @@ export function Workbench() {
         setBrands((prev) =>
           prev.map((b) => {
             if (b.id !== brand.id) return b;
-            const m = (b.replyRead || '').match(/给了时间[：:]\s*([^。]+)/);
+            const m = (b.replyRead || "").match(/给了时间[：:]\s*([^。]+)/);
             return {
               ...b,
               bookingNote: b.bookingNote || (m ? m[1].trim() : "对方给了时间，待你确认"),
@@ -429,6 +470,12 @@ export function Workbench() {
           {(run?.sourceMode === "demo" || brands.some((b) => b.isDemo)) && (
             <span className="demo">演示数据</span>
           )}
+          <span
+            className="channel-pill"
+            title={emailBound ? emailFrom || "企业邮箱已绑定" : "请管理员绑定企业邮箱"}
+          >
+            {emailBound ? "企业邮箱已绑" : "企业邮箱未绑"}
+          </span>
           <button
             className="minor"
             style={{ fontSize: 13, color: "var(--muted)", fontWeight: 600, padding: "6px 10px" }}
@@ -451,11 +498,12 @@ export function Workbench() {
                   void startSearch(query);
                 }}
               >
-                <input
+                <textarea
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   aria-label="这次想找什么样的品牌？"
                   placeholder=""
+                  rows={2}
                   autoFocus
                 />
                 <button className="btn primary" type="submit" disabled={!query.trim() || busy}>
@@ -555,6 +603,9 @@ export function Workbench() {
             editing={editing}
             mcpSaved={mcpSaved}
             busy={busy}
+            channel={channel}
+            emailBound={emailBound}
+            onChannel={setChannel}
             onBack={() => setView("start")}
             onEditToggle={() => {
               if (!editing) {
@@ -665,6 +716,9 @@ export function Workbench() {
             }
             editing={editing}
             busy={busy}
+            channel={channel}
+            emailBound={emailBound}
+            onChannel={setChannel}
             onBack={() => setView(run ? "result" : "start")}
             onEditToggle={() => {
               if (!editing) {
@@ -857,6 +911,41 @@ export function Workbench() {
 
       </main>
 
+        {view === "wa_launch" && current && waLaunch && (
+          <section className="view waiting">
+            <div className="wrap">
+              <div className="crumb">
+                <button type="button" onClick={() => setView("start")}>
+                  ← 回开始
+                </button>
+              </div>
+              <h1 className="title">消息已带到 WhatsApp</h1>
+              <p className="read">
+                需要你自己在 WhatsApp 里点发送。拉起不等于系统已经发出。
+                {waLaunch.warnUnknown
+                  ? " 还不知道这个号是否开通了 WhatsApp，不要当成已开通。"
+                  : ""}
+              </p>
+              <div className="letter" style={{ marginTop: 20 }}>
+                <div className="lbl">已点头的正文</div>
+                <div className="text" style={{ whiteSpace: "pre-wrap" }}>
+                  {current.draftBody}
+                </div>
+              </div>
+              <div className="foot" style={{ marginTop: 22 }}>
+                <div className="acts">
+                  <a className="btn primary" href={waLaunch.appUrl}>
+                    再打开本机 WhatsApp
+                  </a>
+                  <a className="btn keep" href={waLaunch.webUrl} target="_blank" rel="noreferrer">
+                    用网页打开
+                  </a>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
       {mcpOpen && (
         <>
           <div className="scrim" onClick={() => setMcpOpen(false)} />
@@ -895,6 +984,58 @@ export function Workbench() {
   );
 }
 
+
+function ChannelPicker(props: {
+  brand: Brand;
+  channel: SendChannel;
+  emailBound: boolean;
+  onChannel: (c: SendChannel) => void;
+}) {
+  const { brand } = props;
+  const phone = (brand.phone || "").trim();
+  const status = brand.whatsappStatus || "unknown";
+  let waHint = "";
+  let waDisabled = false;
+  if (!phone) {
+    waDisabled = true;
+    waHint = brand.isDemo
+      ? "演示品牌没有真实手机号，不能拉起 WhatsApp。"
+      : "还不知道手机号，不能拉起 WhatsApp。";
+  } else if (status === "not_on_whatsapp") {
+    waDisabled = true;
+    waHint = "已确认这个号未开通 WhatsApp，不能拉起。";
+  } else if (status === "unknown") {
+    waHint = "还不知道这个号是否开通了 WhatsApp（可拉起，需你自己确认后发送）。";
+  } else {
+    waHint = "已确认开通 WhatsApp。拉起后需你自己点发送。";
+  }
+
+  return (
+    <div className="channel-pick">
+      <div className="channel-pick-label">点头后怎么发出</div>
+      <div className="channel-pick-opts">
+        <button
+          type="button"
+          className={"channel-opt" + (props.channel === "email" ? " on" : "")}
+          onClick={() => props.onChannel("email")}
+        >
+          企业邮箱
+          <span>{props.emailBound ? "已绑定，点头后发出" : "未绑定，点头后不会真发"}</span>
+        </button>
+        <button
+          type="button"
+          className={"channel-opt" + (props.channel === "whatsapp" ? " on" : "")}
+          disabled={waDisabled}
+          onClick={() => !waDisabled && props.onChannel("whatsapp")}
+        >
+          WhatsApp
+          <span>{waHint}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ResultView(props: {
   run: RunPayload;
   brand: Brand;
@@ -903,6 +1044,9 @@ function ResultView(props: {
   editing: boolean;
   mcpSaved: boolean;
   busy: boolean;
+  channel: SendChannel;
+  emailBound: boolean;
+  onChannel: (c: SendChannel) => void;
   onBack: () => void;
   onEditToggle: () => void;
   onDraftHtml: (h: string) => void;
@@ -943,7 +1087,9 @@ function ResultView(props: {
               <span>写给</span> <b>{brand.name}</b>{" "}
               {brand.isDemo && <span className="demo-tag">演示品牌</span>}
               <span>
-                · {brand.contactHint || "待补全"} · 邮件
+                · {brand.contactHint || "待补全"}
+                {brand.phone ? ` · ${brand.phone}` : ""}
+                {brand.email ? " · 有邮箱" : ""}
               </span>
             </div>
             <div className="subj">{brand.draftSubject}</div>
@@ -963,9 +1109,20 @@ function ResultView(props: {
               </div>
             </details>
             <div className="foot">
+              <ChannelPicker
+                brand={brand}
+                channel={props.channel}
+                emailBound={props.emailBound}
+                onChannel={props.onChannel}
+              />
               <div className="acts">
-                <button className="btn primary" type="button" disabled={props.busy} onClick={props.onNod}>
-                  点头，发出这封
+                <button
+                  className="btn primary"
+                  type="button"
+                  disabled={props.busy || (props.channel === "whatsapp" && !brand.phone)}
+                  onClick={props.onNod}
+                >
+                  {props.channel === "whatsapp" ? "点头，带到 WhatsApp" : "点头，用企业邮箱发出"}
                 </button>
                 <button className="minor" type="button" onClick={props.onEditToggle}>
                   {props.editing ? "改好了" : "改一改"}
@@ -1153,6 +1310,9 @@ function LetterStage(props: {
   draftHtml: string;
   editing: boolean;
   busy: boolean;
+  channel: SendChannel;
+  emailBound: boolean;
+  onChannel: (c: SendChannel) => void;
   onBack: () => void;
   onEditToggle: () => void;
   onDraftHtml: (h: string) => void;
@@ -1228,7 +1388,7 @@ function LetterStage(props: {
             <span>写给</span> <b>{brand.name}</b>{" "}
             {brand.isDemo && <span className="demo-tag">演示品牌</span>}
             <span>
-              · {brand.contactHint || "待补全"} · 邮件
+              · {brand.contactHint || "待补全"}{brand.phone ? ` · ${brand.phone}` : ""}
             </span>
           </div>
           <div className="subj">{brand.draftSubject}</div>
@@ -1266,9 +1426,26 @@ function LetterStage(props: {
           )}
           {!waiting && (
             <div className="foot">
+              {!waiting && (
+                <ChannelPicker
+                  brand={brand}
+                  channel={props.channel}
+                  emailBound={props.emailBound}
+                  onChannel={props.onChannel}
+                />
+              )}
               <div className="acts">
-                <button className="btn primary" type="button" disabled={props.busy} onClick={props.onNod}>
-                  {reply ? "点头，发出这句" : "点头，发出这封"}
+                <button
+                  className="btn primary"
+                  type="button"
+                  disabled={props.busy || (props.channel === "whatsapp" && !brand.phone)}
+                  onClick={props.onNod}
+                >
+                  {props.channel === "whatsapp"
+                    ? "点头，带到 WhatsApp"
+                    : reply
+                      ? "点头，用企业邮箱发出这句"
+                      : "点头，用企业邮箱发出"}
                 </button>
                 <button className="minor" type="button" onClick={props.onEditToggle}>
                   {props.editing ? "改好了" : "改一改"}

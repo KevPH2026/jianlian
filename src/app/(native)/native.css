@@ -114,6 +114,7 @@ details.ev .body div{padding:3px 0}
 .ask input{flex:1;border:0;outline:0;font:inherit;font-size:21px;color:var(--ink);background:transparent;min-width:0;text-align:left;padding:12px 0}
 .ask input::placeholder{color:#A3AABD}
 .ask .btn{padding:14px 24px;border-radius:15px}
+.ask textarea{flex:1;resize:none;font:inherit;font-size:18px;line-height:1.45;border:0;outline:0;background:transparent;color:var(--ink);min-height:52px;padding:8px 4px}
 .chips{margin-top:18px;display:flex;gap:10px;justify-content:center;min-height:36px;flex-wrap:wrap}
 .chip{font-size:14px;font-weight:600;color:#3730A3;background:rgba(255,255,255,.8);border:1px solid #D9DDF5;border-radius:999px;padding:6px 13px;animation:pop .35s cubic-bezier(.2,.8,.3,1.2) both}
 @keyframes pop{from{opacity:0;transform:translateY(6px) scale(.94)}to{opacity:1;transform:none}}
@@ -312,3 +313,14 @@ details.ev .body div{padding:3px 0}
 
 /* product: never show demo control */
 .democtl{display:none!important}
+
+/* ---------- 发信通道选择 ---------- */
+.channel-pill{font-size:12px;font-weight:700;color:var(--muted);border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 10px}
+.channel-pick{margin:16px 0 8px}
+.channel-pick-label{font-size:13px;font-weight:700;color:var(--muted);margin-bottom:8px}
+.channel-pick-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.channel-opt{text-align:left;border:1.5px solid #D9DDF5;background:#fff;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:4px;font-size:15px;font-weight:800;color:var(--ink)}
+.channel-opt span{font-size:12px;font-weight:600;color:var(--faint);line-height:1.45}
+.channel-opt.on{border-color:#8B8DF5;background:#F4F5FF;box-shadow:0 0 0 4px rgba(99,102,241,.12)}
+.channel-opt:disabled{opacity:.55;cursor:not-allowed;background:#F7F8FB}
+@media (max-width:640px){.channel-pick-opts{grid-template-columns:1fr}}
