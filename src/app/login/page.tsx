@@ -21,7 +21,7 @@ export default function LoginPage() {
       setError("邮箱或密码不正确");
       return;
     }
-    router.push("/today");
+    router.push("/home");
     router.refresh();
   }
 
@@ -30,8 +30,8 @@ export default function LoginPage() {
       <form onSubmit={onSubmit} className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <div className="mb-6">
           <div className="text-2xl font-semibold tracking-tight text-slate-900">建联</div>
-          <p className="mt-1 text-sm text-slate-500">自托管外联工作台</p>
-          <p className="mt-1 text-xs text-slate-400">登录后先看「今日」排工</p>
+          <p className="mt-1 text-sm text-slate-500">说出要找谁，点头才发出</p>
+          <p className="mt-1 text-xs text-slate-400">登录后说出这次想找什么样的品牌</p>
         </div>
         <label className="block text-sm font-medium text-slate-700">邮箱</label>
         <input

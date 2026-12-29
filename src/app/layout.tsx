@@ -4,7 +4,7 @@ import { Providers } from "@/components/providers";
 
 export const metadata: Metadata = {
   title: "建联",
-  description: "自托管联系人 CRM、邮件活动、WhatsApp 收件箱与序列自动化",
+  description: "建联 — 说出要找谁，点头才发出",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
