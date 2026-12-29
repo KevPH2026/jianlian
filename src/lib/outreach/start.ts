@@ -6,11 +6,12 @@ import {
   type DemoBrand,
 } from "./demo-brands";
 import { parseOutreachInput } from "./parse-input";
+import { extractWebsiteUrls, lookupBrandSites } from "./site-contacts";
 
 export type StartResult = {
   runId: string;
   query: string;
-  sourceMode: "demo" | "paste" | "library" | "none";
+  sourceMode: "demo" | "paste" | "library" | "website" | "none";
   notice: string;
   judgment: string;
   whyNote: string;
@@ -65,6 +66,123 @@ function letterFor(name: string, brand: DemoBrand) {
   };
 }
 
+async function fromWebsites(userId: string, urls: string[]): Promise<StartResult> {
+  const results = await lookupBrandSites(urls);
+  const query = urls.length === 1 ? urls[0] : `官网 ${urls.length} 个`;
+  const run = await prisma.outreachRun.create({
+    data: {
+      userId,
+      query,
+      status: "ready",
+      sourceMode: "website",
+      notice: "",
+      judgment: "",
+      whyNote: "",
+    },
+  });
+
+  const brands = [];
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i];
+    const needContact = !r.email && !r.phone;
+    const hints = [
+      r.email ? `官网写出的邮箱 ${r.email}` : "",
+      r.phone ? `官网写出的手机号 ${r.phone}` : "",
+    ].filter(Boolean);
+    const opened = r.openedPages.length;
+    const who =
+      r.status === "ok"
+        ? `${r.description || `打开了 ${r.host} 的公开页面。`}（打开了 ${opened} 个页面）`
+        : r.note;
+    let why: string;
+    if (r.status !== "ok") {
+      why = r.note;
+    } else if (needContact) {
+      why = `打开了 ${opened} 个公开页面，没有找到页面上写出的邮箱或手机号。标为待补全，没有编造。`;
+    } else {
+      const parts = [
+        r.email ? `邮箱写在 ${r.emailSource}` : "",
+        r.phone ? `手机号写在 ${r.phoneSource}` : "",
+      ].filter(Boolean);
+      why = `联系方式来自官网页面上真实写出的内容：${parts.join("；")}。`;
+    }
+    // 打开过的页面作为来源；没打开的保留用户贴的网址，方便自己点开核对
+    const sources = r.openedPages.length ? r.openedPages : [r.inputUrl];
+    const b = await prisma.outreachBrand.create({
+      data: {
+        runId: run.id,
+        name: r.name,
+        meta: r.host.replace(/^www\./, ""),
+        who,
+        why,
+        sources,
+        contactHint: hints.join(" · "),
+        email: r.email,
+        phone: r.phone,
+        whatsappStatus: "unknown",
+        needContact,
+        suggestKeep: !needContact,
+        isDemo: false,
+        draftSubject: "",
+        draftBody: "",
+        draftEvidence: [],
+        sortOrder: i,
+        sendStatus: "none",
+      },
+    });
+    if (!needContact) {
+      const draftBody = [
+        "你好，",
+        "",
+        `看到 ${r.name} 的官网，想简单聊聊是否合适继续。大约 20 分钟即可。`,
+        "",
+        "方便的话回我一个合适的时间。",
+      ].join("\n");
+      await prisma.outreachBrand.update({
+        where: { id: b.id },
+        data: {
+          draftSubject: r.email ? `关于 ${r.name}` : "WhatsApp 建联",
+          draftBody,
+          draftEvidence: [
+            r.email ? `邮箱来自官网页面：${r.emailSource}` : "",
+            r.phone ? `手机号来自官网页面：${r.phoneSource}` : "",
+          ].filter(Boolean),
+          sendStatus: "draft",
+        },
+      });
+    }
+    brands.push(await serializeBrand(b.id));
+  }
+
+  const openedSites = results.filter((r) => r.status === "ok").length;
+  const withContact = brands.filter((b) => !b.needContact).length;
+  const skipped = results.filter((r) => r.status === "skipped").length;
+  const failed = results.filter((r) => r.status === "failed").length;
+  const noticeParts = [
+    `你贴了 ${urls.length} 个官网网址，打开了其中 ${openedSites} 个的公开页面。`,
+    "邮箱和手机号只取页面上真实写出的，没找到的标成待补全，没有编造。",
+  ];
+  if (failed) noticeParts.push(`${failed} 个没能打开。`);
+  if (skipped) noticeParts.push(`${skipped} 个是 LinkedIn 或 Instagram 链接，没有打开。`);
+  const notice = noticeParts.join("");
+  const judgment = `看了 ${urls.length} 个官网。其中 ${withContact} 个在页面上找到了联系方式。`;
+  const whyNote = "来源链接是这次实际打开的页面，点开可以核对。";
+  await prisma.outreachRun.update({
+    where: { id: run.id },
+    data: { notice, judgment, whyNote },
+  });
+  return {
+    runId: run.id,
+    query,
+    sourceMode: "website",
+    notice,
+    judgment,
+    whyNote,
+    brands,
+    focusBrandId: brands.find((b) => !b.needContact)?.id ?? brands[0]?.id ?? null,
+  };
+}
+
 /** 从库里已有联系人里，按关键词捞一批（非演示编造）。 */
 async function fromLibrary(userId: string, query: string) {
   const q = query.trim();
@@ -89,6 +207,12 @@ export async function startOutreach(userId: string, rawInput: string): Promise<S
   const parsed = parseOutreachInput(rawInput);
   const query =
     parsed.kind === "query" ? parsed.query : `名单 ${parsed.rows.length} 条`;
+
+  // 0) 贴的是品牌官网网址：打开公开页面，只读页面上真实写出的邮箱和手机号
+  const siteUrls = extractWebsiteUrls(rawInput);
+  if (siteUrls) {
+    return fromWebsites(userId, siteUrls);
+  }
 
   // 1) 贴名单
   if (parsed.kind === "list") {

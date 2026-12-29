@@ -147,8 +147,16 @@ export function Workbench() {
     setView("searching");
     setBusy(true);
     setNotice("");
-    const looksList = /@|,|\t|\n/.test(q) || /公司|邮箱|姓名/.test(q);
-    const steps = looksList
+    const looksSites =
+      !q.includes("@") &&
+      q
+        .split(/[\s,，;；、]+/)
+        .filter(Boolean)
+        .every((t) => /^(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[\/?#]\S*)?$/i.test(t));
+    const looksList = !looksSites && (/@|,|\t|\n/.test(q) || /公司|邮箱|姓名/.test(q));
+    const steps = looksSites
+      ? ["在打开你贴的官网，读页面上写出的联系方式", "没找到的标成待补全"]
+      : looksList
       ? ["在核对贴进来的名单", "给先谈的品牌写第一封"]
       : ["公开搜索还没接通，会用演示品牌走完流程", "给先谈的品牌写第一封"];
     setSearchStatus(steps[0]);
@@ -553,7 +561,7 @@ export function Workbench() {
         {view === "searching" && (
           <section className="view searching">
             <div>
-              <div className="said">{query}</div>
+              <div className="said">{query.replace(/\s*\n\s*/g, " · ")}</div>
               <h1>正在找合适的品牌</h1>
               <div className="track">
                 <i />
@@ -1088,7 +1096,7 @@ function ResultView(props: {
               {brand.isDemo && <span className="demo-tag">演示品牌</span>}
               <span>
                 · {brand.contactHint || "待补全"}
-                {brand.phone ? ` · ${brand.phone}` : ""}
+                {brand.phone && !(brand.contactHint || "").includes(brand.phone) ? ` · ${brand.phone}` : ""}
                 {brand.email ? " · 有邮箱" : ""}
               </span>
             </div>
@@ -1266,11 +1274,23 @@ function SwipeView(props: {
                 <div className="v">{b.why}</div>
                 <div className="k">依据在哪</div>
                 <div className="v">
-                  {b.sources.map((src) => (
-                    <span className="src" key={src}>
-                      {src}
-                    </span>
-                  ))}
+                  {b.sources.map((src) =>
+                    /^https?:\/\//i.test(src) ? (
+                      <a
+                        className="src"
+                        key={src}
+                        href={src}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {src}
+                      </a>
+                    ) : (
+                      <span className="src" key={src}>
+                        {src}
+                      </span>
+                    ),
+                  )}
                   {b.contactHint ? (
                     <div style={{ marginTop: 8 }}>联系方式：{b.contactHint}</div>
                   ) : (
@@ -1388,7 +1408,7 @@ function LetterStage(props: {
             <span>写给</span> <b>{brand.name}</b>{" "}
             {brand.isDemo && <span className="demo-tag">演示品牌</span>}
             <span>
-              · {brand.contactHint || "待补全"}{brand.phone ? ` · ${brand.phone}` : ""}
+              · {brand.contactHint || "待补全"}{brand.phone && !(brand.contactHint || "").includes(brand.phone) ? ` · ${brand.phone}` : ""}
             </span>
           </div>
           <div className="subj">{brand.draftSubject}</div>
