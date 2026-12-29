@@ -38,6 +38,13 @@ async function serializeBrand(id: string) {
     draftEvidence: b.draftEvidence,
     sendStatus: b.sendStatus,
     dryRun: b.dryRun,
+    replyFrom: b.replyFrom,
+    replySnippet: b.replySnippet,
+    replyRead: b.replyRead,
+    replyDraft: b.replyDraft,
+    followupBody: b.followupBody,
+    bookingNote: b.bookingNote,
+    handoffBrief: b.handoffBrief,
     sortOrder: b.sortOrder,
   };
 }
@@ -312,8 +319,9 @@ export async function getPendingForUser(userId: string) {
   const waitingReply = await prisma.outreachBrand.findMany({
     where: {
       run: { userId },
-      sendStatus: { in: ["waiting", "sent"] },
+      sendStatus: "replied",
       replySnippet: { not: "" },
+      replyDraft: { not: "" },
     },
     orderBy: { updatedAt: "desc" },
     take: 5,

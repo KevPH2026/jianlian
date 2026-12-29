@@ -41,6 +41,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       replyRead: b.replyRead,
       replyDraft: b.replyDraft,
       followupBody: b.followupBody,
+      bookingNote: b.bookingNote,
+      handoffBrief: b.handoffBrief,
       sortOrder: b.sortOrder,
     })),
   });

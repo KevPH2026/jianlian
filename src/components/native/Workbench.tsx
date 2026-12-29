@@ -55,6 +55,16 @@ const ARROW_R = (
     <path d="M5 12h14M13 6l6 6-6 6" />
   </svg>
 );
+const MARK_DROP = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+    <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
+  </svg>
+);
+const MARK_KEEP = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+);
 
 export function Workbench() {
   const { data: session } = useSession();
@@ -73,6 +83,7 @@ export function Workbench() {
   const [mcpUrl, setMcpUrl] = useState("");
   const [mcpSaved, setMcpSaved] = useState(false);
   const [notice, setNotice] = useState("");
+  const [searchStatus, setSearchStatus] = useState("正在核对");
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ x0: number; active: boolean }>({ x0: 0, active: false });
@@ -118,10 +129,20 @@ export function Workbench() {
     setView("searching");
     setBusy(true);
     setNotice("");
-    // brief searching UI, then call API
+    const looksList = /@|,|\t|\n/.test(q) || /公司|邮箱|姓名/.test(q);
+    const steps = looksList
+      ? ["在核对贴进来的名单", "给先谈的品牌写第一封"]
+      : ["公开搜索还没接通，会用演示品牌走完流程", "给先谈的品牌写第一封"];
+    setSearchStatus(steps[0]);
+    let stepIdx = 0;
+    const tick = window.setInterval(() => {
+      stepIdx += 1;
+      if (steps[stepIdx]) setSearchStatus(steps[stepIdx]);
+    }, 700);
     await new Promise((r) => {
-      searchTimer.current = window.setTimeout(r, 900);
+      searchTimer.current = window.setTimeout(r, 1400);
     });
+    window.clearInterval(tick);
     try {
       const res = await fetch("/api/outreach/start", {
         method: "POST",
@@ -155,11 +176,39 @@ export function Workbench() {
 
   function openLetter(brand: Brand) {
     setCurrentId(brand.id);
-    setDraftHtml(bodyToHtml(brand.draftBody || ""));
     setEditing(false);
-    if (brand.sendStatus === "replied") setView("reply");
-    else if (brand.sendStatus === "waiting" || brand.sendStatus === "sent") setView("waiting");
-    else setView("letter");
+    if (brand.sendStatus === "replied") {
+      setDraftHtml(bodyToHtml(brand.replyDraft || ""));
+      setView("reply");
+    } else if (brand.sendStatus === "followup") {
+      setDraftHtml(bodyToHtml(brand.followupBody || ""));
+      setView("followup");
+    } else if (brand.sendStatus === "booked") {
+      setDraftHtml(bodyToHtml(brand.handoffBrief || ""));
+      setView("handoff");
+    } else if (brand.sendStatus === "waiting" || brand.sendStatus === "sent") {
+      setDraftHtml(bodyToHtml(brand.draftBody || ""));
+      setView("waiting");
+    } else {
+      setDraftHtml(bodyToHtml(brand.draftBody || ""));
+      setView("letter");
+    }
+  }
+
+  function openPending(item: PendingItem, brand: Brand) {
+    setCurrentId(brand.id);
+    setEditing(false);
+    if (item.kind === "followup" || brand.sendStatus === "followup") {
+      setDraftHtml(bodyToHtml(brand.followupBody || ""));
+      setView("followup");
+      return;
+    }
+    if (item.kind === "reply" || brand.sendStatus === "replied") {
+      setDraftHtml(bodyToHtml(brand.replyDraft || ""));
+      setView("reply");
+      return;
+    }
+    openLetter(brand);
   }
 
   async function decide(brand: Brand, decision: "keep" | "drop") {
@@ -212,7 +261,15 @@ export function Workbench() {
   async function nodCurrent(brandOverride?: Brand) {
     const brand = brandOverride || current;
     if (!brand || busy) return;
-    const body = editing ? htmlToBody(draftHtml) : brand.draftBody;
+    const fromReply = view === "reply" || brand.sendStatus === "replied";
+    const fromFollowup = view === "followup" || brand.sendStatus === "followup";
+    const body = editing
+      ? htmlToBody(draftHtml)
+      : fromFollowup
+        ? brand.followupBody || ""
+        : fromReply
+          ? brand.replyDraft || ""
+          : brand.draftBody;
     if (!body) {
       toast("还没有正文");
       return;
@@ -232,18 +289,41 @@ export function Workbench() {
       setBrands((prev) =>
         prev.map((b) =>
           b.id === brand.id
-            ? { ...b, draftBody: body, sendStatus: data.sendStatus, dryRun: data.dryRun }
+            ? {
+                ...b,
+                draftBody: fromReply || fromFollowup ? b.draftBody : body,
+                followupBody: fromFollowup ? "" : b.followupBody,
+                sendStatus: data.sendStatus,
+                dryRun: data.dryRun,
+              }
             : b
         )
       );
       toast(data.message || "已点头");
-      setView("waiting");
+      const timeText = [brand.replyRead || '', brand.replyDraft || '', brand.bookingNote || ''].join(' ');
+      const wantBook =
+        fromReply &&
+        /下周|周[一二三四五六日天]|\d{1,2}\s*[:：]\s*\d{2}|有空|给了时间|定在/.test(timeText);
+      if (wantBook) {
+        setBrands((prev) =>
+          prev.map((b) => {
+            if (b.id !== brand.id) return b;
+            const m = (b.replyRead || '').match(/给了时间[：:]\s*([^。]+)/);
+            return {
+              ...b,
+              bookingNote: b.bookingNote || (m ? m[1].trim() : "对方给了时间，待你确认"),
+            };
+          })
+        );
+        setView("book");
+      } else {
+        setView("waiting");
+      }
       loadPending();
     } finally {
       setBusy(false);
     }
   }
-
   async function rewrite() {
     const brand = current;
     if (!brand) return;
@@ -389,10 +469,7 @@ export function Workbench() {
                   </span>
                 ))}
               </div>
-              <p className="below" style={{ marginTop: 18, textAlign: "left", color: "var(--faint)" }}>
-                也可以把名单直接贴进或拖进这个输入框。点名一个品牌也可以写在这里。
-              </p>
-              {pending[0] && (
+{pending[0] && (
                 <button
                   className="pending"
                   onClick={async () => {
@@ -406,7 +483,7 @@ export function Workbench() {
                       }
                       return [...prev, b];
                     });
-                    openLetter(b);
+                    openPending(pending[0], b);
                   }}
                 >
                   <span className="bar" />
@@ -433,7 +510,7 @@ export function Workbench() {
               <div className="track">
                 <i />
               </div>
-              <div className="st">在公开网页里找，并逐个打开核对</div>
+              <div className="st">{searchStatus}</div>
             </div>
           </section>
         )}
@@ -572,20 +649,41 @@ export function Workbench() {
           </section>
         )}
 
-        {(view === "letter" || view === "waiting" || view === "reply") && current && (
+        {(view === "letter" || view === "waiting" || view === "reply" || view === "followup") && current && (
           <LetterStage
             view={view}
             brand={current}
-            draftHtml={draftHtml || bodyToHtml(current.draftBody)}
+            draftHtml={
+              draftHtml ||
+              bodyToHtml(
+                view === "followup"
+                  ? current.followupBody || ""
+                  : view === "reply"
+                    ? current.replyDraft || ""
+                    : current.draftBody
+              )
+            }
             editing={editing}
             busy={busy}
-            onBack={() => setView("result")}
+            onBack={() => setView(run ? "result" : "start")}
             onEditToggle={() => {
-              if (!editing) setDraftHtml(bodyToHtml(current.draftBody));
-              else {
+              if (!editing) {
+                const src =
+                  view === "followup"
+                    ? current.followupBody || ""
+                    : view === "reply"
+                      ? current.replyDraft || ""
+                      : current.draftBody;
+                setDraftHtml(bodyToHtml(src));
+              } else {
                 const body = htmlToBody(draftHtml);
                 setBrands((prev) =>
-                  prev.map((b) => (b.id === current.id ? { ...b, draftBody: body } : b))
+                  prev.map((b) => {
+                    if (b.id !== current.id) return b;
+                    if (view === "followup") return { ...b, followupBody: body };
+                    if (view === "reply") return { ...b, replyDraft: body };
+                    return { ...b, draftBody: body };
+                  })
                 );
                 toast("改好了。点头之前不会发出。");
               }
@@ -594,8 +692,32 @@ export function Workbench() {
             onDraftHtml={setDraftHtml}
             onRewrite={() => void rewrite()}
             onNod={() => void nodCurrent()}
+            onStopFollowup={async () => {
+              const res = await fetch(`/api/outreach/brand/${current.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "stopFollowup" }),
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                toast(data.error || "没能停掉跟进");
+                return;
+              }
+              setBrands((prev) =>
+                prev.map((b) =>
+                  b.id === current.id ? { ...b, sendStatus: "waiting", followupBody: "" } : b
+                )
+              );
+              toast("不再跟进。这封没有发出。");
+              setView("waiting");
+              loadPending();
+            }}
             onSimulateReply={async () => {
-              const res = await fetch("/api/outreach/pending", { method: "POST" });
+              const res = await fetch("/api/outreach/pending", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "reply" }),
+              });
               const data = await res.json();
               if (!res.ok) {
                 toast(data.error || "没有演示回复");
@@ -611,6 +733,8 @@ export function Workbench() {
                         replySnippet: data.replySnippet,
                         replyRead: data.replyRead,
                         replyDraft: data.replyDraft,
+                        bookingNote: data.bookingNote || b.bookingNote,
+                        followupBody: "",
                       }
                     : b
                 )
@@ -620,8 +744,117 @@ export function Workbench() {
               setView("reply");
               loadPending();
             }}
+            onSimulateFollowup={async () => {
+              const res = await fetch("/api/outreach/pending", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "followup" }),
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                toast(data.error || "没有演示跟进");
+                return;
+              }
+              setBrands((prev) =>
+                prev.map((b) =>
+                  b.id === data.brandId
+                    ? {
+                        ...b,
+                        sendStatus: "followup",
+                        followupBody: data.followupBody,
+                        draftSubject: data.draftSubject || b.draftSubject,
+                      }
+                    : b
+                )
+              );
+              setCurrentId(data.brandId);
+              setDraftHtml(bodyToHtml(data.followupBody || ""));
+              setView("followup");
+              loadPending();
+            }}
           />
         )}
+
+        {view === "book" && current && (
+          <BookView
+            brand={current}
+            busy={busy}
+            onBack={() => setView("reply")}
+            onConfirm={async () => {
+              setBusy(true);
+              try {
+                const res = await fetch(`/api/outreach/brand/${current.id}`, {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "confirmBooking",
+                    bookingNote: current.bookingNote || "",
+                  }),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                  toast(data.error || "确认约上失败");
+                  return;
+                }
+                setBrands((prev) =>
+                  prev.map((b) =>
+                    b.id === current.id
+                      ? {
+                          ...b,
+                          sendStatus: "booked",
+                          bookingNote: data.bookingNote,
+                          handoffBrief: data.handoffBrief,
+                        }
+                      : b
+                  )
+                );
+                toast("已记为约上。");
+                setView("handoff");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        )}
+
+        {view === "handoff" && current && (
+          <HandoffView
+            brand={current}
+            busy={busy}
+            onBack={() => setView("book")}
+            onConfirm={async () => {
+              setBusy(true);
+              try {
+                const res = await fetch(`/api/outreach/brand/${current.id}`, {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "confirmHandoff",
+                    handoffBrief: current.handoffBrief || "",
+                  }),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                  toast(data.error || "交接失败");
+                  return;
+                }
+                setBrands((prev) =>
+                  prev.map((b) =>
+                    b.id === current.id
+                      ? { ...b, sendStatus: "handed_off", handoffBrief: data.handoffBrief }
+                      : b
+                  )
+                );
+                toast("已交接。没有自动外发。");
+                setView("start");
+                loadPending();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        )}
+
       </main>
 
       {mcpOpen && (
@@ -785,6 +1018,8 @@ function SwipeView(props: {
   const dropOpacity = Math.min(1, Math.max(0, -props.dragX / 120));
   const kept = props.brands.filter((x) => x.decision === "keep");
   const dropped = props.brands.filter((x) => x.decision === "drop");
+  const sugCls = b.needContact ? "todo" : b.suggestKeep ? "keep" : "drop";
+  const sugText = b.needContact ? "待补全" : b.suggestKeep ? "建议留下" : "建议不留";
 
   return (
     <section className="view swipe">
@@ -793,7 +1028,10 @@ function SwipeView(props: {
           <button type="button" onClick={props.onBack}>
             ← 回到那句判断
           </button>
-          <div className="progress" aria-label={`第 ${props.idx + 1} 个，共 ${props.brands.length} 个`}>
+          <div
+            className="progress"
+            aria-label={`第 ${props.idx + 1} 个，共 ${props.brands.length} 个`}
+          >
             {props.brands.map((_, i) => (
               <i key={i} className={i < props.idx ? "done" : i === props.idx ? "now" : ""} />
             ))}
@@ -834,53 +1072,68 @@ function SwipeView(props: {
             </div>
           )}
 
-          {props.brands[props.idx + 2] && <div className="bcard back2" />}
-          {props.brands[props.idx + 1] && <div className="bcard back1" />}
-
-          <div
-            className="bcard front"
-            style={{
-              transform: `translateX(${props.dragX}px) rotate(${rot}deg)`,
-              transition: props.dragging ? "none" : "transform .28s ease",
-            }}
-            onPointerDown={props.onPointerDown}
-            onPointerMove={props.onPointerMove}
-            onPointerUp={props.onPointerUp}
-            onPointerCancel={props.onPointerUp}
-          >
+          <div className="deck">
+            {props.brands[props.idx + 2] && <div className="bcard b2" />}
+            {props.brands[props.idx + 1] && <div className="bcard b1" />}
             <div
-              className={`stamp ${b.needContact ? "todo keep" : "keep"}`}
-              style={{ opacity: keepOpacity }}
+              className="bcard front"
+              style={{
+                transform: `translateX(${props.dragX}px) rotate(${rot}deg)`,
+                transition: props.dragging ? "none" : "transform .28s ease",
+              }}
+              onPointerDown={props.onPointerDown}
+              onPointerMove={props.onPointerMove}
+              onPointerUp={props.onPointerUp}
+              onPointerCancel={props.onPointerUp}
             >
-              {keepWord}
-            </div>
-            <div className="stamp drop" style={{ opacity: dropOpacity }}>
-              不留
-            </div>
-            <div className="name">
-              {b.name} {b.isDemo && <span className="demo-tag">演示品牌</span>}
-            </div>
-            <div className="meta">{b.meta}</div>
-            <div className={`sug ${b.needContact ? "todo" : b.suggestKeep ? "keep" : "drop"}`}>
-              {b.needContact ? "待补全" : b.suggestKeep ? "建议留下" : "建议不留"}
-            </div>
-            <div className="who">{b.who}</div>
-            <div className="why">{b.why}</div>
-            <div className="srcs">
-              {b.sources.map((s) => (
-                <span key={s} style={{ marginRight: 10 }}>{s}</span>
-              ))}
-            </div>
-            <div className="contact">
-              {b.contactHint ? `联系方式：${b.contactHint}` : "联系方式：待补全 · 补全前不写稿"}
-            </div>
-            <div className="cardacts">
-              <button type="button" onClick={props.onDrop}>
-                不留
-              </button>
-              <button type="button" className="keep" onClick={props.onKeep}>
+              <div
+                className={`stamp ${b.needContact ? "todo keep" : "keep"}`}
+                style={{ opacity: keepOpacity }}
+              >
                 {keepWord}
-              </button>
+              </div>
+              <div className="stamp drop" style={{ opacity: dropOpacity }}>
+                不留
+              </div>
+              <div className="name">
+                {b.name} {b.isDemo && <span className="demo-tag">演示品牌</span>}
+              </div>
+              <div className="meta">{b.meta}</div>
+              <div className="sug">
+                <span className={`tag ${sugCls}`}>{sugText}</span>
+              </div>
+              <div className="qa">
+                <div className="k">它是谁</div>
+                <div className="v">{b.who}</div>
+                <div className="k">为什么值得谈</div>
+                <div className="v">{b.why}</div>
+                <div className="k">依据在哪</div>
+                <div className="v">
+                  {b.sources.map((src) => (
+                    <span className="src" key={src}>
+                      {src}
+                    </span>
+                  ))}
+                  {b.contactHint ? (
+                    <div style={{ marginTop: 8 }}>联系方式：{b.contactHint}</div>
+                  ) : (
+                    <div style={{ marginTop: 8 }}>联系方式：待补全 · 补全前不写稿</div>
+                  )}
+                </div>
+              </div>
+              <div className="cardacts">
+                <button type="button" className="rnd drop" onClick={props.onDrop}>
+                  <span className="ico">{MARK_DROP}</span>不留
+                </button>
+                <button
+                  type="button"
+                  className={`rnd keep ${b.needContact ? "todo" : ""}`}
+                  onClick={props.onKeep}
+                >
+                  <span className="ico">{MARK_KEEP}</span>
+                  {keepWord}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -894,7 +1147,6 @@ function SwipeView(props: {
     </section>
   );
 }
-
 function LetterStage(props: {
   view: View;
   brand: Brand;
@@ -907,19 +1159,36 @@ function LetterStage(props: {
   onRewrite: () => void;
   onNod: () => void;
   onSimulateReply: () => void;
+  onSimulateFollowup?: () => void;
+  onStopFollowup?: () => void;
 }) {
   const { brand, view } = props;
   const waiting = view === "waiting";
   const reply = view === "reply";
+  const followup = view === "followup";
 
   return (
     <section className="view result">
-      <div className="wrap">
+      <div className="wrap" style={{ paddingBottom: 48 }}>
         <div className="crumb">
           <button type="button" onClick={props.onBack}>
-            ← 回判断
+            ← {reply || followup || waiting ? "回开始" : "回判断"}
           </button>
         </div>
+        {waiting && (
+          <h1 className="title">
+            <span className="breath" />
+            已发出，在等{brand.name}回复
+          </h1>
+        )}
+        {reply && (
+          <h1 className="title">
+            {brand.name} 回复了，下一句已经起草好
+          </h1>
+        )}
+        {followup && (
+          <h1 className="title">{brand.name} 一直没回，跟进稿等你点头</h1>
+        )}
         <div className={`letter ${waiting ? "quiet" : ""}`}>
           {reply && brand.replySnippet && (
             <div className="reply">
@@ -936,10 +1205,26 @@ function LetterStage(props: {
               {brand.replyRead}
             </p>
           )}
-          {reply && <div className="draftlbl">下一句已起草 <span className="draft">草稿</span></div>}
-          {!reply && !waiting && <div className="lbl">待你点头</div>}
+          {followup && (
+            <p className="read">第一封你点头后发出的，之后没有回复。这是跟进稿，还没发出。</p>
+          )}
+          {reply && (
+            <div className="draftlbl">
+              下一句已起草 <span className="draft">草稿，未发出</span>
+            </div>
+          )}
+          {followup && (
+            <div className="draftlbl">
+              跟进 <span className="draft">草稿，未发出</span>
+            </div>
+          )}
+          {!reply && !waiting && !followup && <div className="lbl">待你点头</div>}
           <div className="to">
-            {waiting && <span className="sent-chip">✓ 你点头后发出 · {brand.dryRun ? "演练" : "已记录"}</span>}
+            {waiting && (
+              <span className="sent-chip">
+                ✓ 你点头后发出 · {brand.dryRun ? "演练" : "已记录"}
+              </span>
+            )}
             <span>写给</span> <b>{brand.name}</b>{" "}
             {brand.isDemo && <span className="demo-tag">演示品牌</span>}
             <span>
@@ -947,14 +1232,16 @@ function LetterStage(props: {
             </span>
           </div>
           <div className="subj">{brand.draftSubject}</div>
-          {reply ? (
+          {(reply || followup) ? (
             <div
               className="dtext"
               contentEditable={props.editing}
               suppressContentEditableWarning
               onInput={(e) => props.onDraftHtml((e.target as HTMLDivElement).innerHTML)}
               dangerouslySetInnerHTML={{
-                __html: props.draftHtml || bodyToHtml(brand.replyDraft || ""),
+                __html:
+                  props.draftHtml ||
+                  bodyToHtml(followup ? brand.followupBody || "" : brand.replyDraft || ""),
               }}
             />
           ) : (
@@ -970,10 +1257,10 @@ function LetterStage(props: {
             <div className="waitbox">
               <div className="breath" />
               <p>
-                <b>在等回复。</b>
+                <b>系统在盯回复。</b>
                 {brand.dryRun
-                  ? " 这封没有真的发出（演练或演示品牌）。有回复时会回到这里。"
-                  : " 有回复时会回到这里，下一句起草好再请你点头。"}
+                  ? " 这封没有真的发出（演练或演示品牌）。对方回了，下一句会在这里起草好，等你点头。一直没回，到了该跟进的时候，跟进稿也会先放在这里等你点头，不会自动发出。"
+                  : " 对方回了，下一句会在这里起草好，等你点头。一直没回，到了该跟进的时候，跟进稿也会先放在这里等你点头，不会自动发出。"}
               </p>
             </div>
           )}
@@ -981,7 +1268,7 @@ function LetterStage(props: {
             <div className="foot">
               <div className="acts">
                 <button className="btn primary" type="button" disabled={props.busy} onClick={props.onNod}>
-                  点头，发出这封
+                  {reply ? "点头，发出这句" : "点头，发出这封"}
                 </button>
                 <button className="minor" type="button" onClick={props.onEditToggle}>
                   {props.editing ? "改好了" : "改一改"}
@@ -991,20 +1278,128 @@ function LetterStage(props: {
                     让系统重写
                   </button>
                 )}
+                {followup && props.onStopFollowup && (
+                  <>
+                    <span className="spacer" />
+                    <button className="minor" type="button" onClick={props.onStopFollowup}>
+                      不再跟进
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
           {waiting && brand.isDemo && (
-            <div className="below">
+            <div className="below" style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
               <button className="minor link" type="button" onClick={props.onSimulateReply}>
                 演示：对方回复了 →
               </button>
+              {props.onSimulateFollowup && (
+                <button className="minor link" type="button" onClick={props.onSimulateFollowup}>
+                  演示：一直没回，跟进稿 →
+                </button>
+              )}
             </div>
           )}
         </div>
-        <p className="note" style={{ marginTop: 16 }}>
-          你点头之前，一封都不会发出。
-        </p>
+        {waiting ? (
+          <p className="note" style={{ marginTop: 16 }}>
+            {brand.dryRun
+              ? "演示：这里只改变了界面状态，没有真的发出任何邮件。"
+              : "有回复或到点跟进时，会回到这里等你点头。"}
+          </p>
+        ) : (
+          <p className="note" style={{ marginTop: 16 }}>
+            {followup
+              ? "到点只把稿放在这里。你点头之前，这封不会发出。"
+              : "你点头之前，一封都不会发出。"}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function BookView(props: {
+  brand: Brand;
+  busy: boolean;
+  onBack: () => void;
+  onConfirm: () => void;
+}) {
+  const note = props.brand.bookingNote || "对方给了时间，待你确认";
+  return (
+    <section className="view result">
+      <div className="wrap" style={{ paddingBottom: 48 }}>
+        <div className="crumb">
+          <button type="button" onClick={props.onBack}>
+            ← 回回复
+          </button>
+        </div>
+        <h1 className="title">
+          {props.brand.name} <em>约在{note}</em>
+        </h1>
+        <p className="why">对方给出了时间。确认后记为约上，再整理交接说明。不会自动外发。</p>
+        <div className="letter">
+          <div className="lbl">待确认的约定</div>
+          <div className="qa">
+            <div className="k">时间</div>
+            <div className="v">{note}</div>
+            <div className="k">出自</div>
+            <div className="v">{props.brand.replySnippet || "对方回复里的时间"}</div>
+            <div className="k">读出的意思</div>
+            <div className="v">{props.brand.replyRead || "—"}</div>
+          </div>
+          <div className="foot">
+            <div className="acts">
+              <button className="btn primary" type="button" disabled={props.busy} onClick={props.onConfirm}>
+                确认约上
+              </button>
+            </div>
+          </div>
+        </div>
+        <p className="note" style={{ marginTop: 16 }}>确认前不会记为约上，也不会交接。</p>
+      </div>
+    </section>
+  );
+}
+
+function HandoffView(props: {
+  brand: Brand;
+  busy: boolean;
+  onBack: () => void;
+  onConfirm: () => void;
+}) {
+  const brief = (props.brand.handoffBrief || "").split(/\n\n+/).filter(Boolean);
+  return (
+    <section className="view result">
+      <div className="wrap" style={{ paddingBottom: 48 }}>
+        <div className="crumb">
+          <button type="button" onClick={props.onBack}>
+            ← 回约定
+          </button>
+        </div>
+        <h1 className="title">
+          {props.brand.name} <em>约在{props.brand.bookingNote || "已约上"}</em>
+        </h1>
+        <p className="why">交接说明已经整理好。你确认后，标为已交接。不会自动外发。</p>
+        <div className="letter">
+          <div className="lbl">交接说明</div>
+          {brief.map((line, i) => (
+            <div key={i} className="qa" style={{ marginTop: i === 0 ? 12 : 0, rowGap: 10 }}>
+              <div className="k">{(line.split("：")[0] || "项").slice(0, 8)}</div>
+              <div className="v">{line.includes("：") ? line.slice(line.indexOf("：") + 1) : line}</div>
+            </div>
+          ))}
+          {!brief.length && <p className="why">还没有交接说明。</p>}
+          <div className="foot">
+            <div className="acts">
+              <button className="btn primary" type="button" disabled={props.busy} onClick={props.onConfirm}>
+                确认，交给后续提案
+              </button>
+            </div>
+          </div>
+        </div>
+        <p className="note" style={{ marginTop: 16 }}>确认前不会标为已交接。</p>
       </div>
     </section>
   );

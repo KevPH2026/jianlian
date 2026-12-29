@@ -278,6 +278,8 @@ model OutreachBrand {
   replyRead     String    @default("")
   replyDraft    String    @default("")
   followupBody  String    @default("")
+  bookingNote   String    @default("")
+  handoffBrief  String    @default("")
   sortOrder     Int       @default(0)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt

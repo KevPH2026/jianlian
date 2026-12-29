@@ -15,6 +15,8 @@ export type NodResult =
       message: string;
       brandId: string;
       sendStatus: string;
+      fromReply?: boolean;
+      clearingFollowup?: boolean;
     }
   | { ok: false; error: string; status: number };
 
@@ -46,36 +48,43 @@ export async function nodAndSend(opts: {
   if (brand.needContact || !brand.contactHint) {
     return { ok: false, error: "还没有可靠联系方式，补全前不发", status: 400 };
   }
-  if (brand.sendStatus === "sent" || brand.sendStatus === "waiting") {
+  if (
+    brand.sendStatus === "sent" ||
+    brand.sendStatus === "waiting" ||
+    brand.sendStatus === "booked" ||
+    brand.sendStatus === "handed_off"
+  ) {
     return { ok: false, error: "已经点头过了", status: 400 };
   }
+  const clearingFollowup = brand.sendStatus === "followup";
+  const fromReply = brand.sendStatus === "replied";
 
   const body = opts.body.replace(/\r\n/g, "\n").trim();
   const subject = (opts.subject ?? brand.draftSubject).trim();
   if (!body || !subject) return { ok: false, error: "缺少主题或正文", status: 400 };
 
-  // 记录点头瞬间的正文，随后校验「要发的就是点过头的」
   const noddedBody = body;
-  const currentBody = body;
-  if (bodyFingerprint(noddedBody) !== bodyFingerprint(currentBody)) {
+  if (bodyFingerprint(noddedBody) !== bodyFingerprint(body)) {
     return { ok: false, error: "正文和点头时不一致", status: 400 };
   }
 
-  // 演示品牌或没有真实邮箱：只允许 dry-run 记录，不假装发出
   const hasRealEmail = Boolean(brand.email && brand.email.includes("@"));
   const canSmtp = smtpConfigured() && hasRealEmail;
+
+  const baseData = {
+    draftBody: body,
+    draftSubject: subject,
+    noddedAt: new Date(),
+    noddedBody,
+    sendStatus: "waiting" as string,
+    dryRun: true,
+    ...(clearingFollowup ? { followupBody: "" } : {}),
+  };
 
   if (!hasRealEmail) {
     await prisma.outreachBrand.update({
       where: { id: brand.id },
-      data: {
-        draftBody: body,
-        draftSubject: subject,
-        noddedAt: new Date(),
-        noddedBody,
-        sendStatus: "waiting",
-        dryRun: true,
-      },
+      data: baseData,
     });
     return {
       ok: true,
@@ -85,20 +94,15 @@ export async function nodAndSend(opts: {
         : "已点头。还没有可靠邮箱，没有真的发出。",
       brandId: brand.id,
       sendStatus: "waiting",
+      fromReply,
+      clearingFollowup,
     };
   }
 
   if (!canSmtp) {
     await prisma.outreachBrand.update({
       where: { id: brand.id },
-      data: {
-        draftBody: body,
-        draftSubject: subject,
-        noddedAt: new Date(),
-        noddedBody,
-        sendStatus: "waiting",
-        dryRun: true,
-      },
+      data: baseData,
     });
     if (brand.contactId) {
       await recordOutbound({
@@ -116,10 +120,11 @@ export async function nodAndSend(opts: {
       message: "已点头。SMTP 未接通，这封没有真的发出（演练）。",
       brandId: brand.id,
       sendStatus: "waiting",
+      fromReply,
+      clearingFollowup,
     };
   }
 
-  // 再次确认：发出前正文仍须等于点头正文
   if (bodyFingerprint(noddedBody) !== bodyFingerprint(body)) {
     return { ok: false, error: "发出前正文已改动，请重新点头", status: 409 };
   }
@@ -142,6 +147,7 @@ export async function nodAndSend(opts: {
       noddedBody: result.body,
       sendStatus: result.dryRun ? "waiting" : "sent",
       dryRun: result.dryRun,
+      ...(clearingFollowup ? { followupBody: "" } : {}),
     },
   });
 
@@ -164,6 +170,8 @@ export async function nodAndSend(opts: {
       : "已点头并发出。",
     brandId: brand.id,
     sendStatus: result.dryRun ? "waiting" : "sent",
+    fromReply,
+    clearingFollowup,
   };
 }
 

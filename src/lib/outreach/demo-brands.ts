@@ -156,7 +156,59 @@ export const DEMO_REPLY = {
     "到时发会议室链接给你。若时间要改，直接回这封就行。",
     "Kevin · dtc.lab",
   ].join("\n\n"),
+  bookingNote: "下周一 15:00（北京时间）· 线上 20 分钟",
 };
+
+/** 到点跟进稿（演示）。到点只准备稿，点头才发。 */
+export const DEMO_FOLLOWUP = {
+  subject: "接着上次：改版后第一次下单的人有没有再回来",
+  body: [
+    "你好，",
+    "上次写到独立站刚改版、首页加了订阅购买。补一句：改版之后，第一次下单的人如果没有再回来，往往可以先看他们买完之后有没有被接着照顾到。",
+    "如果方便，约 20 分钟聊一下。不方便也没关系。",
+    "Kevin · dtc.lab",
+  ].join("\n\n"),
+  evidence: [
+    "跟进稿补了一个新角度：改版后第一次下单的人有没有再回来。不是把第一封换个说法再发一遍。",
+    "来源：官网 · 首页（演示）",
+  ],
+};
+
+export function hasTimeSignal(text: string | undefined | null): boolean {
+  if (!text) return false;
+  return /下周|周[一二三四五六日天]|\d{1,2}\s*[:：]\s*\d{2}|有空|约.*时间|定在/.test(text);
+}
+
+export function extractBookingNote(replyRead: string, replyDraft: string): string {
+  const fromRead = replyRead.match(/给了时间[：:]\s*([^。]+)/);
+  if (fromRead) return fromRead[1].trim();
+  const fromDraft = replyDraft.match(/约\s*([^。\n]+)/);
+  if (fromDraft) return fromDraft[1].trim();
+  return "对方给了时间，待你确认";
+}
+
+export function buildHandoffBrief(input: {
+  name: string;
+  meta: string;
+  isDemo: boolean;
+  contactHint: string;
+  who: string;
+  why: string;
+  replySnippet?: string;
+  replyRead?: string;
+  bookingNote?: string;
+}): string {
+  const lines = [
+    `品牌：${input.name}${input.isDemo ? "（演示品牌）" : ""} · ${input.meta}`,
+    `对方是谁：通过${input.contactHint || "待确认的联系方式"}联系。姓名和角色待确认。`,
+    `为什么找它：${input.why || input.who}`,
+    `往来：${input.replySnippet ? `对方回复：「${input.replySnippet}」` : "已有往来。"}${input.replyRead ? ` 读出的意思：${input.replyRead}` : ""}`,
+    `对方关心的事：${input.replyRead || "待进一步确认。"}`,
+    `约定时间：${input.bookingNote || "还没约时间。"}`,
+    "还没弄清的：对方的姓名和角色；具体卡在哪一步。",
+  ];
+  return lines.join("\n\n");
+}
 
 export function publicSearchConfigured(): boolean {
   return Boolean(process.env.PUBLIC_SEARCH_API_KEY && process.env.PUBLIC_SEARCH_API_KEY.trim());

@@ -54,6 +54,7 @@ main{flex:1;display:flex;flex-direction:column;position:relative}
 .crumb .r{font-weight:600}
 h1.title{font-size:36px;line-height:1.3;font-weight:800;letter-spacing:-.6px;margin:14px 0 18px;display:flex;align-items:center;gap:14px}
 h1.title.sm{font-size:34px}
+h1.title em{font-style:normal;background:linear-gradient(90deg,#4338CA,#0F766E);-webkit-background-clip:text;background-clip:text;color:transparent}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:13px;font-size:17px;font-weight:700;padding:14px 26px;white-space:nowrap;transition:transform .15s,box-shadow .15s,background .15s}
 .btn.primary{background:linear-gradient(135deg,#5B5CF0 0%,#4338CA 100%);color:#fff;box-shadow:0 10px 22px -8px rgba(67,56,202,.55),inset 0 1px 0 rgba(255,255,255,.22)}
@@ -149,12 +150,12 @@ details.ev .body div{padding:3px 0}
 
 /* ---------- 划一划 ---------- */
 .swipe .wrap{width:min(1180px,calc(100% - 48px))}
-.deckzone{position:relative;margin-top:26px;height:600px;display:flex;align-items:flex-start;justify-content:center}
-.deck{position:relative;width:min(780px,100%);height:560px}
+.deckzone{position:relative;margin-top:26px;min-height:560px;height:auto;padding-bottom:56px;display:flex;align-items:flex-start;justify-content:center}
+.deck{position:relative;width:min(780px,100%);min-height:480px;height:auto;padding-bottom:28px}
 .bcard{position:absolute;left:0;top:0;width:100%;background:#fff;border:1px solid var(--line);border-radius:26px;transform-origin:50% 0}
-.bcard.b2{top:auto;bottom:0;transform:scale(.90);transform-origin:50% 100%;opacity:.7;height:520px;box-shadow:0 10px 30px -24px rgba(14,20,36,.3)}
-.bcard.b1{top:auto;bottom:16px;transform:scale(.95);transform-origin:50% 100%;opacity:.95;height:520px;box-shadow:0 14px 34px -24px rgba(14,20,36,.35)}
-.bcard.front{top:0;bottom:34px;min-height:0;left:14%;right:14%;width:auto;padding:38px 48px 30px;box-shadow:0 1px 2px rgba(14,20,36,.05),0 34px 70px -34px rgba(14,20,36,.45);cursor:grab;touch-action:pan-y;user-select:none;z-index:3;will-change:transform;display:flex;flex-direction:column}
+.bcard.b2{top:28px;bottom:-18px;left:4%;right:4%;width:auto;transform:none;opacity:.55;height:auto;z-index:1;box-shadow:0 10px 30px -24px rgba(14,20,36,.3);pointer-events:none}
+.bcard.b1{top:14px;bottom:-8px;left:2%;right:2%;width:auto;transform:none;opacity:.82;height:auto;z-index:2;box-shadow:0 14px 34px -24px rgba(14,20,36,.35);pointer-events:none}
+.bcard.front{position:relative;top:0;bottom:auto;min-height:0;left:0;right:0;width:auto;margin:0 8%;padding:34px 44px 26px;box-shadow:0 1px 2px rgba(14,20,36,.05),0 34px 70px -34px rgba(14,20,36,.45);cursor:grab;touch-action:pan-y;user-select:none;z-index:3;will-change:transform;display:flex;flex-direction:column}
 .bcard.front.dragging{cursor:grabbing;transition:none}
 .bcard.front.settle{transition:transform .38s cubic-bezier(.2,.8,.25,1)}
 .bcard.front.fly{transition:transform .42s cubic-bezier(.3,.6,.3,1),opacity .42s}
@@ -164,7 +165,7 @@ details.ev .body div{padding:3px 0}
 .bcard .meta{font-size:17px;color:var(--muted);margin-top:6px}
 .bcard .sug{margin-top:16px}
 .bcard .sug .tag{font-size:14px;padding:5px 12px}
-.qa{margin-top:26px;display:grid;grid-template-columns:132px 1fr;row-gap:18px;column-gap:18px}
+.qa{margin-top:22px;display:grid;grid-template-columns:132px 1fr;row-gap:16px;column-gap:18px;flex:1}
 .qa .k{font-size:16px;color:var(--indigo2);font-weight:800;padding-top:3px}
 .qa .v{font-size:18.5px;line-height:1.65;color:#161C2C;word-break:keep-all;line-break:strict}
 .qa .v .src{margin-right:12px}
@@ -244,10 +245,10 @@ details.ev .body div{padding:3px 0}
 .next-letter .t b{font-weight:700}
 
 /* ---------- 回复 ---------- */
-.reply{border-left:4px solid #F97316;background:#FFF8F3;border-radius:0 14px 14px 0;padding:14px 20px;margin-bottom:18px;animation:rise .5s both}
+.reply{border-left:4px solid #F97316;background:#FFF4EB;border-radius:0 14px 14px 0;padding:14px 20px;margin-bottom:18px;animation:rise .5s both}
 .reply .m{font-size:14px;color:var(--muted);margin-bottom:6px}
 .reply .m b{color:var(--ink);font-size:15px}
-.reply .c{font-size:17.5px;line-height:1.7;color:#161C2C;word-break:keep-all;line-break:strict}
+.reply .c{font-size:17.5px;line-height:1.7;color:#0E1424;font-weight:600;word-break:keep-all;line-break:strict}
 .read{font-size:16.5px;line-height:1.7;color:var(--ink2);margin-bottom:6px;word-break:keep-all;line-break:strict}
 .read b{color:var(--ink)}
 .draftlbl{font-size:13px;font-weight:800;letter-spacing:1.5px;color:var(--indigo2);margin:18px 0 10px;display:flex;align-items:center;gap:8px}

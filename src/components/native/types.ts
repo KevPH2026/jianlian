@@ -21,6 +21,8 @@ export type Brand = {
   replyRead?: string;
   replyDraft?: string;
   followupBody?: string;
+  bookingNote?: string;
+  handoffBrief?: string;
   sortOrder: number;
 };
 
@@ -52,4 +54,7 @@ export type View =
   | "letter"
   | "waiting"
   | "reply"
+  | "followup"
+  | "book"
+  | "handoff"
   | "empty";
