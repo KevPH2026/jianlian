@@ -6,6 +6,13 @@
 
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { shortBrandName } from "./brand-name";
+import {
+  emptyPresence,
+  extractPresenceFromHtml,
+  mergePresence,
+  type SitePresence,
+} from "./social-presence";
 
 export type SiteLookup = {
   /** 用户贴的原始网址（规范化后） */
@@ -18,6 +25,12 @@ export type SiteLookup = {
   emailSource: string | null;
   phone: string | null;
   phoneSource: string | null;
+  wechatId: string | null;
+  wechatNote: string;
+  whatsappStatus: "unknown" | "confirmed";
+  whatsappUrl: string | null;
+  whatsappNote: string;
+  socials: SitePresence["socials"];
   /** 实际打开成功的页面 */
   openedPages: string[];
   status: "ok" | "failed" | "skipped";
@@ -287,19 +300,13 @@ export function extractPhonesFromHtml(html: string): string[] {
 
 function extractTitle(html: string, host: string): string {
   const site = html.match(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)["']/i);
-  if (site?.[1]?.trim()) return decodeEntities(site[1].trim()).slice(0, 80);
-  const t = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  if (t?.[1]) {
-    const title = decodeEntities(t[1]).replace(/\s+/g, " ").trim();
-    const parts = title.split(/\s+[|\-–—·:]\s+/).map((p) => p.trim()).filter(Boolean);
-    if (parts.length) {
-      // 标题常是「首页 | 品牌名」，取最短的一段往往是品牌名；否则取第一段
-      const pick = parts.length > 1 ? parts[parts.length - 1] : parts[0];
-      if (pick.length <= 60) return pick;
-      return parts[0].slice(0, 60);
-    }
-  }
-  return host.replace(/^www\./, "");
+  const titled = site?.[1]?.trim()
+    ? decodeEntities(site[1].trim())
+    : (() => {
+        const t = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        return t?.[1] ? decodeEntities(t[1]).replace(/\s+/g, " ").trim() : "";
+      })();
+  return shortBrandName(titled, host);
 }
 
 function extractDescription(html: string): string {
@@ -310,7 +317,34 @@ function extractDescription(html: string): string {
 }
 
 const CONTACT_LINK_RE =
-  /contact|about|impressum|kontakt|support|help|wholesale|partner|faq|联系|关于|聯絡|關於/i;
+  /contact|about|impressum|kontakt|support|help|wholesale|partner|faq|联系|关于|聯絡|關於|微信|weixin|whatsapp/i;
+
+export function isUnusablePage(html: string): boolean {
+  const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  return /404 Not Found|域名出售|域名转让|正在出售或转让/i.test(text);
+}
+
+export function candidateSiteUrls(inputUrl: string): string[] {
+  let u: URL;
+  try {
+    u = new URL(inputUrl);
+  } catch {
+    return [];
+  }
+  const host = u.hostname.toLowerCase();
+  const apex = host.replace(/^www\./, "").replace(/^m\./, "");
+  const hosts = [...new Set([host, host.startsWith("www.") ? apex : `www.${apex}`, apex, `m.${apex}`])];
+  const urls: string[] = [];
+  const add = (raw: string) => {
+    if (raw && !urls.includes(raw)) urls.push(raw);
+  };
+  add(u.toString());
+  for (const h of hosts) {
+    add(`https://${h}/`);
+    add(`http://${h}/`);
+  }
+  return urls;
+}
 
 function findContactLinks(html: string, baseUrl: string): string[] {
   const base = new URL(baseUrl);
@@ -352,6 +386,7 @@ export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
     emailSource: null,
     phone: null,
     phoneSource: null,
+    ...emptyPresence(),
     openedPages: [],
     status: "failed",
     note: "",
@@ -365,7 +400,14 @@ export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
     };
   }
 
-  const first = await fetchPublicPage(inputUrl);
+  let first: Fetched = null;
+  for (const url of candidateSiteUrls(inputUrl)) {
+    const page = await fetchPublicPage(url);
+    if (page && !isUnusablePage(page.html)) {
+      first = page;
+      break;
+    }
+  }
   if (!first) {
     return { ...base, note: "这个网址这次没能打开，没有读到页面内容。联系方式待补全。" };
   }
@@ -380,6 +422,7 @@ export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
 
   let bestEmail: { email: string; source: string; score: number } | null = null;
   let phone: { phone: string; source: string } | null = null;
+  let presence = emptyPresence();
   for (const p of pages) {
     for (const e of extractEmailsFromHtml(p.html)) {
       const score = emailScore(e, new URL(p.url).hostname);
@@ -389,6 +432,7 @@ export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
       const phones = extractPhonesFromHtml(p.html);
       if (phones[0]) phone = { phone: phones[0], source: p.url };
     }
+    presence = mergePresence(presence, extractPresenceFromHtml(p.html, p.url));
   }
 
   return {
@@ -399,6 +443,7 @@ export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
     emailSource: bestEmail?.source ?? null,
     phone: phone?.phone ?? null,
     phoneSource: phone?.source ?? null,
+    ...presence,
     openedPages: pages.map((p) => p.url),
     status: "ok",
     note: "",

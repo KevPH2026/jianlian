@@ -5,6 +5,8 @@ import {
   extractPhonesFromHtml,
   isBlockedSocialHost,
   isPublicHttpUrl,
+  candidateSiteUrls,
+  isUnusablePage,
 } from "@/lib/outreach/site-contacts";
 import { parseOutreachInput } from "@/lib/outreach/parse-input";
 
@@ -53,6 +55,25 @@ describe("只读页面上真实写出的联系方式", () => {
     expect(extractPhonesFromHtml(html)).toEqual(["+14155550134"]);
     expect(extractPhonesFromHtml("<p>电话：13800138000</p>")).toEqual(["13800138000"]);
     expect(extractPhonesFromHtml("<p>更新于 2026-12-29，编号 123456789012</p>")).toEqual([]);
+  });
+});
+
+describe("官网打不开时换入口再读", () => {
+  it("https 首页失败后还会试 http、裸域和移动站", () => {
+    expect(candidateSiteUrls("https://www.navarch.com.cn/")).toEqual([
+      "https://www.navarch.com.cn/",
+      "http://www.navarch.com.cn/",
+      "https://navarch.com.cn/",
+      "http://navarch.com.cn/",
+      "https://m.navarch.com.cn/",
+      "http://m.navarch.com.cn/",
+    ]);
+  });
+
+  it("丢掉 404 页和域名出售页", () => {
+    expect(isUnusablePage("<html><title>404 Not Found</title></html>")).toBe(true);
+    expect(isUnusablePage("<p>navarch.cn 正在出售或转让</p>")).toBe(true);
+    expect(isUnusablePage("<p>微信账号：navarch88886</p>")).toBe(false);
   });
 });
 

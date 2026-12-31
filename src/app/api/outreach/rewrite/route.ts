@@ -14,11 +14,11 @@ export async function POST(req: NextRequest) {
   if (!brand.draftBody) {
     return NextResponse.json({ error: "还没有稿可重写" }, { status: 400 });
   }
-  const parts = brand.draftBody.split(/\n\n+/).filter(Boolean);
+  const who = (brand.who || "").replace(/（打开了 \d+ 个页面）/g, "").trim();
   const short = [
-    parts[0] || "你好，",
-    parts[1] || brand.who,
-    "如果方便，约 20 分钟聊一下就好。",
+    "你好，",
+    who ? `看到${brand.name}。${who.slice(0, 60)}` : `看到${brand.name}。`,
+    "想问问你们现在独立站上，哪一块最想先解决。方便的话约 20 分钟。",
     "Kevin · dtc.lab",
   ].join("\n\n");
   const updated = await prisma.outreachBrand.update({

@@ -2,23 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
-import type { Brand, PendingItem, RunPayload, SendChannel, View } from "./types";
+import type { Brand, DeskItem, DeskPayload, PendingItem, RunPayload, SendChannel, View } from "./types";
+import { BrandFacts } from "./BrandFacts";
+import { ConversationBoard } from "./ConversationBoard";
+import { DeskHome } from "./DeskHome";
 import { toast, ToastHost } from "./toast";
 import { buildWhatsAppLaunchUrls, whatsappLaunchGate } from "@/lib/outreach/channels";
-
-function chipsFor(q: string): string[] {
-  const t = q.trim();
-  if (!t) return [];
-  const out: string[] = [];
-  if (/宠物/.test(t)) out.push("宠物用品");
-  if (/护肤|美妆/.test(t)) out.push("护肤");
-  if (/独立站/.test(t)) out.push("独立站");
-  if (/新品|上新/.test(t)) out.push("最近上新");
-  if (/招/.test(t)) out.push("在招人");
-  if (/改版/.test(t)) out.push("改版");
-  if (!out.length) out.push("按这句话去找");
-  return out;
-}
 
 function bodyToHtml(body: string) {
   return body
@@ -72,6 +61,12 @@ export function Workbench() {
   const [view, setView] = useState<View>("start");
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<PendingItem[]>([]);
+  const [desk, setDesk] = useState<DeskPayload | null>(null);
+  const [deskReady, setDeskReady] = useState(false);
+  const [smtpOpen, setSmtpOpen] = useState(false);
+  const [smtpCanBind, setSmtpCanBind] = useState(false);
+  const [smtpForm, setSmtpForm] = useState({ host: "", port: "587", user: "", pass: "", from: "", secure: false });
+  const [replyPaste, setReplyPaste] = useState("");
   const [run, setRun] = useState<RunPayload | null>(null);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [idx, setIdx] = useState(0);
@@ -110,6 +105,32 @@ export function Workbench() {
     setPending(data.items || []);
   }, []);
 
+  const loadDesk = useCallback(async () => {
+    const res = await fetch("/api/outreach/desk");
+    if (!res.ok) {
+      setDeskReady(true);
+      return;
+    }
+    const data = (await res.json()) as DeskPayload;
+    setDesk(data);
+    setDeskReady(true);
+  }, []);
+
+  const loadSmtp = useCallback(async () => {
+    const res = await fetch("/api/outreach/smtp");
+    if (!res.ok) return;
+    const data = await res.json();
+    setSmtpCanBind(Boolean(data.canBind));
+    setSmtpForm({
+      host: data.host || "",
+      port: data.port || "587",
+      user: data.user || "",
+      pass: "",
+      from: data.from || "",
+      secure: Boolean(data.secure),
+    });
+  }, []);
+
   const loadChannels = useCallback(async () => {
     const res = await fetch("/api/outreach/channels");
     if (!res.ok) return;
@@ -130,9 +151,11 @@ export function Workbench() {
 
   useEffect(() => {
     loadPending();
+    loadDesk();
     loadMcp();
     loadChannels();
-  }, [loadPending, loadMcp, loadChannels]);
+    loadSmtp();
+  }, [loadPending, loadDesk, loadMcp, loadChannels, loadSmtp]);
 
   useEffect(() => {
     return () => {
@@ -158,7 +181,7 @@ export function Workbench() {
       ? ["在打开你贴的官网，读页面上写出的联系方式", "没找到的标成待补全"]
       : looksList
       ? ["在核对贴进来的名单", "给先谈的品牌写第一封"]
-      : ["公开搜索还没接通，会用演示品牌走完流程", "给先谈的品牌写第一封"];
+      : ["在公开网页里找品牌官网", "打开官网，读页面上写出的邮箱、手机、微信、WhatsApp 和社媒"];
     setSearchStatus(steps[0]);
     let stepIdx = 0;
     const tick = window.setInterval(() => {
@@ -190,7 +213,8 @@ export function Workbench() {
         setView("empty");
       } else {
         setCurrentId(data.focusBrandId || data.brands[0]?.id || null);
-        setView("result");
+        setView("board");
+        void loadDesk();
       }
     } catch {
       toast("网络出错");
@@ -209,7 +233,7 @@ export function Workbench() {
     } else if (brand.sendStatus === "followup") {
       setDraftHtml(bodyToHtml(brand.followupBody || ""));
       setView("followup");
-    } else if (brand.sendStatus === "booked") {
+    } else if (brand.sendStatus === "booked" || brand.sendStatus === "handed_off") {
       setDraftHtml(bodyToHtml(brand.handoffBrief || ""));
       setView("handoff");
     } else if (brand.sendStatus === "wa_ready") {
@@ -229,6 +253,21 @@ export function Workbench() {
       setDraftHtml(bodyToHtml(brand.draftBody || ""));
       setView("letter");
     }
+  }
+
+  async function openDeskItem(item: DeskItem) {
+    const res = await fetch(`/api/outreach/brand/${item.brandId}`);
+    if (!res.ok) return;
+    const b = (await res.json()) as Brand;
+    setBrands((prev) => {
+      if (prev.some((x) => x.id === b.id)) {
+        return prev.map((x) => (x.id === b.id ? { ...x, ...b } : x));
+      }
+      return [...prev, b];
+    });
+    setCurrentId(b.id);
+    setReplyPaste("");
+    openLetter(b);
   }
 
   function openPending(item: PendingItem, brand: Brand) {
@@ -369,6 +408,7 @@ export function Workbench() {
         setView("waiting");
       }
       loadPending();
+      loadDesk();
     } finally {
       setBusy(false);
     }
@@ -467,26 +507,33 @@ export function Workbench() {
           onClick={() => {
             setView("start");
             setEditing(false);
+            void loadDesk();
           }}
           onKeyDown={(e) => e.key === "Enter" && setView("start")}
         >
           <img src="/mark.svg" alt="建联标志" />
           <span className="logo">建联</span>
-          <span className="sub">dtc.lab · DTC 品牌增长线索</span>
+          <span className="sub">dtc.lab  DTC 品牌增长线索</span>
         </div>
         <div className="right">
-          {(run?.sourceMode === "demo" || brands.some((b) => b.isDemo)) && (
+          {((view === "board" || view === "swipe" || view === "result" || view === "summary") &&
+            (run?.sourceMode === "demo" || brands.some((b) => b.isDemo))) ||
+          Boolean(current?.isDemo) ? (
             <span className="demo">演示数据</span>
-          )}
-          <span
+          ) : null}
+          <button
             className="channel-pill"
-            title={emailBound ? emailFrom || "企业邮箱已绑定" : "请管理员绑定企业邮箱"}
+            type="button"
+            title={emailBound ? emailFrom || "企业邮箱已绑定" : "点这里处理企业邮箱"}
+            onClick={() => {
+              void loadSmtp();
+              setSmtpOpen(true);
+            }}
           >
             {emailBound ? "企业邮箱已绑" : "企业邮箱未绑"}
-          </span>
+          </button>
           <button
-            className="minor"
-            style={{ fontSize: 13, color: "var(--muted)", fontWeight: 600, padding: "6px 10px" }}
+            className="minor top-exit"
             onClick={() => signOut({ callbackUrl: "/login" })}
           >
             {session?.user?.email || "退出"}
@@ -496,66 +543,15 @@ export function Workbench() {
 
       <main id="app">
         {view === "start" && (
-          <section className="view start">
-            <div className="inner">
-              <h1>这次想找什么样的品牌？</h1>
-              <form
-                className="ask"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void startSearch(query);
-                }}
-              >
-                <textarea
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  aria-label="这次想找什么样的品牌？"
-                  placeholder=""
-                  rows={2}
-                  autoFocus
-                />
-                <button className="btn primary" type="submit" disabled={!query.trim() || busy}>
-                  开始找
-                </button>
-              </form>
-              <div className="chips">
-                {chipsFor(query).map((c) => (
-                  <span className="chip" key={c}>
-                    {c}
-                  </span>
-                ))}
-              </div>
-{pending[0] && (
-                <button
-                  className="pending"
-                  onClick={async () => {
-                    const item = pending[0];
-                    const res = await fetch(`/api/outreach/brand/${item.brandId}`);
-                    if (!res.ok) return;
-                    const b = (await res.json()) as Brand;
-                    setBrands((prev) => {
-                      if (prev.some((x) => x.id === b.id)) {
-                        return prev.map((x) => (x.id === b.id ? { ...x, ...b } : x));
-                      }
-                      return [...prev, b];
-                    });
-                    openPending(pending[0], b);
-                  }}
-                >
-                  <span className="bar" />
-                  <span className="dot" />
-                  <span className="t">
-                    <b>
-                      {pending[0].title}{" "}
-                      {pending[0].isDemo && <span className="demo-tag">演示品牌</span>}
-                    </b>
-                    <p>{pending[0].subtitle}</p>
-                  </span>
-                  <span className="go">去看 →</span>
-                </button>
-              )}
-            </div>
-          </section>
+          <DeskHome
+            query={query}
+            busy={busy}
+            desk={desk}
+            deskReady={deskReady}
+            onQuery={setQuery}
+            onStart={() => void startSearch(query)}
+            onOpen={(item) => void openDeskItem(item)}
+          />
         )}
 
         {view === "searching" && (
@@ -600,6 +596,25 @@ export function Workbench() {
               </form>
             </div>
           </section>
+        )}
+
+        {view === "board" && run && (
+          <ConversationBoard
+            run={run}
+            brands={brands}
+            notice={notice}
+            onBack={() => {
+              setView("start");
+              void loadDesk();
+            }}
+            onOpen={(brand) => openLetter(brand)}
+            onSwipe={() => {
+              setIdx(0);
+              setHistory([]);
+              setDragX(0);
+              setView("swipe");
+            }}
+          />
         )}
 
         {view === "result" && run && focusBrand && (
@@ -654,7 +669,7 @@ export function Workbench() {
             idx={idx}
             dragX={dragX}
             dragging={dragging}
-            onBack={() => setView("result")}
+            onBack={() => setView("board")}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -727,7 +742,10 @@ export function Workbench() {
             channel={channel}
             emailBound={emailBound}
             onChannel={setChannel}
-            onBack={() => setView(run ? "result" : "start")}
+            onBack={() => {
+              setView("start");
+              void loadDesk();
+            }}
             onEditToggle={() => {
               if (!editing) {
                 const src =
@@ -754,6 +772,60 @@ export function Workbench() {
             onDraftHtml={setDraftHtml}
             onRewrite={() => void rewrite()}
             onNod={() => void nodCurrent()}
+            replyPaste={replyPaste}
+            onReplyPaste={setReplyPaste}
+            onLogReply={async () => {
+              const res = await fetch(`/api/outreach/brand/${current.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "logReply", snippet: replyPaste }),
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                toast(data.error || "没能登记回复");
+                return;
+              }
+              setBrands((prev) => prev.map((b) => (b.id === current.id ? { ...b, ...data } : b)));
+              setDraftHtml(bodyToHtml(data.replyDraft || ""));
+              setReplyPaste("");
+              toast("已登记回复。下一句等你点头，不会自动发出。");
+              setView("reply");
+              loadDesk();
+            }}
+            onFillContact={async (input) => {
+              const res = await fetch(`/api/outreach/brand/${current.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "fillContact", ...input }),
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                toast(data.error || "没能补上联系方式");
+                return;
+              }
+              setBrands((prev) => prev.map((b) => (b.id === current.id ? { ...b, ...data } : b)));
+              setDraftHtml(bodyToHtml(data.draftBody || ""));
+              toast("已补上你核对到的联系方式。系统没有编造。点头之前不会发出。");
+              setView("letter");
+              void loadDesk();
+            }}
+            onPrepareFollowup={async () => {
+              const res = await fetch(`/api/outreach/brand/${current.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "prepareFollowup" }),
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                toast(data.error || "没能准备跟进稿");
+                return;
+              }
+              setBrands((prev) => prev.map((b) => (b.id === current.id ? { ...b, ...data } : b)));
+              setDraftHtml(bodyToHtml(data.followupBody || ""));
+              toast("跟进稿已起草，点头之前不会发出。");
+              setView("followup");
+              loadDesk();
+            }}
             onStopFollowup={async () => {
               const res = await fetch(`/api/outreach/brand/${current.id}`, {
                 method: "PATCH",
@@ -872,6 +944,7 @@ export function Workbench() {
                 );
                 toast("已记为约上。");
                 setView("handoff");
+                void loadDesk();
               } finally {
                 setBusy(false);
               }
@@ -883,7 +956,10 @@ export function Workbench() {
           <HandoffView
             brand={current}
             busy={busy}
-            onBack={() => setView("book")}
+            onBack={() => {
+              setView("start");
+              void loadDesk();
+            }}
             onConfirm={async () => {
               setBusy(true);
               try {
@@ -910,6 +986,7 @@ export function Workbench() {
                 toast("已交接。没有自动外发。");
                 setView("start");
                 loadPending();
+                void loadDesk();
               } finally {
                 setBusy(false);
               }
@@ -953,6 +1030,67 @@ export function Workbench() {
             </div>
           </section>
         )}
+
+      {smtpOpen && (
+        <>
+          <div className="scrim" onClick={() => setSmtpOpen(false)} />
+          <div className="sheet" role="dialog" aria-modal="true">
+            <button className="x" aria-label="关掉" type="button" onClick={() => setSmtpOpen(false)}>
+              ×
+            </button>
+            <h2>企业邮箱</h2>
+            <p>
+              {emailBound
+                ? `已绑定 ${emailFrom || "企业邮箱"}。点头后才会用它发出。`
+                : "还没有绑定企业邮箱。现在点头只会记下演练，不会真发。"}
+            </p>
+            {smtpCanBind ? (
+              <>
+                <label htmlFor="smtpHost">SMTP 主机</label>
+                <input id="smtpHost" value={smtpForm.host} onChange={(e) => setSmtpForm({ ...smtpForm, host: e.target.value })} placeholder="smtp.exmail.qq.com" />
+                <label htmlFor="smtpPort">端口</label>
+                <input id="smtpPort" value={smtpForm.port} onChange={(e) => setSmtpForm({ ...smtpForm, port: e.target.value })} />
+                <label htmlFor="smtpUser">账号</label>
+                <input id="smtpUser" value={smtpForm.user} onChange={(e) => setSmtpForm({ ...smtpForm, user: e.target.value })} />
+                <label htmlFor="smtpPass">密码</label>
+                <input id="smtpPass" type="password" value={smtpForm.pass} onChange={(e) => setSmtpForm({ ...smtpForm, pass: e.target.value })} placeholder="留空则不改已保存的密码" />
+                <label htmlFor="smtpFrom">发件人</label>
+                <input id="smtpFrom" value={smtpForm.from} onChange={(e) => setSmtpForm({ ...smtpForm, from: e.target.value })} placeholder="销售 <bd@company.com>" />
+                <div className="fine">密码只存在服务端，保存后不回显。这里不改线上环境变量。</div>
+                <div className="acts">
+                  <button
+                    className="btn primary"
+                    type="button"
+                    onClick={async () => {
+                      const res = await fetch("/api/outreach/smtp", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(smtpForm),
+                      });
+                      const data = await res.json();
+                      if (!res.ok) {
+                        toast(data.error || "没能保存");
+                        return;
+                      }
+                      setEmailBound(Boolean(data.bound));
+                      setEmailFrom(data.from || "");
+                      setSmtpOpen(false);
+                      toast(data.bound ? "企业邮箱已绑定" : "已保存，但还没绑上主机");
+                    }}
+                  >
+                    保存企业邮箱
+                  </button>
+                  <button className="minor" type="button" onClick={() => setSmtpOpen(false)}>
+                    先不绑
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p>请管理员绑定企业邮箱后再发。销售这边不能自己改发信账号。</p>
+            )}
+          </div>
+        </>
+      )}
 
       {mcpOpen && (
         <>
@@ -1013,9 +1151,9 @@ function ChannelPicker(props: {
     waDisabled = true;
     waHint = "已确认这个号未开通 WhatsApp，不能拉起。";
   } else if (status === "unknown") {
-    waHint = "还不知道这个号是否开通了 WhatsApp（可拉起，需你自己确认后发送）。";
+    waHint = brand.whatsappNote || "官网没写出 WhatsApp 入口。可以拉起，需你自己确认后发送。";
   } else {
-    waHint = "已确认开通 WhatsApp。拉起后需你自己点发送。";
+    waHint = brand.whatsappNote || "官网写出了 WhatsApp 入口。拉起后需你自己点发送。";
   }
 
   return (
@@ -1088,17 +1226,13 @@ function ResultView(props: {
             {props.notice}
           </p>
         )}
+        <BrandFacts brand={brand} compact />
         {brand.draftBody ? (
           <div className="letter">
             <div className="lbl">第一封已经写好</div>
             <div className="to">
               <span>写给</span> <b>{brand.name}</b>{" "}
               {brand.isDemo && <span className="demo-tag">演示品牌</span>}
-              <span>
-                · {brand.contactHint || "待补全"}
-                {brand.phone && !(brand.contactHint || "").includes(brand.phone) ? ` · ${brand.phone}` : ""}
-                {brand.email ? " · 有邮箱" : ""}
-              </span>
             </div>
             <div className="subj">{brand.draftSubject}</div>
             <div
@@ -1183,8 +1317,6 @@ function SwipeView(props: {
   const dropOpacity = Math.min(1, Math.max(0, -props.dragX / 120));
   const kept = props.brands.filter((x) => x.decision === "keep");
   const dropped = props.brands.filter((x) => x.decision === "drop");
-  const sugCls = b.needContact ? "todo" : b.suggestKeep ? "keep" : "drop";
-  const sugText = b.needContact ? "待补全" : b.suggestKeep ? "建议留下" : "建议不留";
 
   return (
     <section className="view swipe">
@@ -1260,44 +1392,7 @@ function SwipeView(props: {
               <div className="stamp drop" style={{ opacity: dropOpacity }}>
                 不留
               </div>
-              <div className="name">
-                {b.name} {b.isDemo && <span className="demo-tag">演示品牌</span>}
-              </div>
-              <div className="meta">{b.meta}</div>
-              <div className="sug">
-                <span className={`tag ${sugCls}`}>{sugText}</span>
-              </div>
-              <div className="qa">
-                <div className="k">它是谁</div>
-                <div className="v">{b.who}</div>
-                <div className="k">为什么值得谈</div>
-                <div className="v">{b.why}</div>
-                <div className="k">依据在哪</div>
-                <div className="v">
-                  {b.sources.map((src) =>
-                    /^https?:\/\//i.test(src) ? (
-                      <a
-                        className="src"
-                        key={src}
-                        href={src}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {src}
-                      </a>
-                    ) : (
-                      <span className="src" key={src}>
-                        {src}
-                      </span>
-                    ),
-                  )}
-                  {b.contactHint ? (
-                    <div style={{ marginTop: 8 }}>联系方式：{b.contactHint}</div>
-                  ) : (
-                    <div style={{ marginTop: 8 }}>联系方式：待补全 · 补全前不写稿</div>
-                  )}
-                </div>
-              </div>
+              <BrandFacts brand={b} />
               <div className="cardacts">
                 <button type="button" className="rnd drop" onClick={props.onDrop}>
                   <span className="ico">{MARK_DROP}</span>不留
@@ -1341,6 +1436,11 @@ function LetterStage(props: {
   onSimulateReply: () => void;
   onSimulateFollowup?: () => void;
   onStopFollowup?: () => void;
+  replyPaste: string;
+  onReplyPaste: (v: string) => void;
+  onLogReply: () => void;
+  onPrepareFollowup: () => void;
+  onFillContact?: (input: { email: string; phone: string; wechatId: string }) => void;
 }) {
   const { brand, view } = props;
   const waiting = view === "waiting";
@@ -1352,13 +1452,13 @@ function LetterStage(props: {
       <div className="wrap" style={{ paddingBottom: 48 }}>
         <div className="crumb">
           <button type="button" onClick={props.onBack}>
-            ← {reply || followup || waiting ? "回开始" : "回判断"}
+            ← 回建联台
           </button>
         </div>
         {waiting && (
           <h1 className="title">
             <span className="breath" />
-            已发出，在等{brand.name}回复
+            {brand.dryRun ? "已点头，这封没有真的发出" : "已发出"}，在等{brand.name}回复
           </h1>
         )}
         {reply && (
@@ -1368,6 +1468,10 @@ function LetterStage(props: {
         )}
         {followup && (
           <h1 className="title">{brand.name} 一直没回，跟进稿等你点头</h1>
+        )}
+        <BrandFacts brand={brand} onCopied={(label) => toast(`已复制${label}`)} />
+        {brand.needContact && props.onFillContact && (
+          <FillContactBox busy={props.busy} onFill={props.onFillContact} />
         )}
         <div className={`letter ${waiting ? "quiet" : ""}`}>
           {reply && brand.replySnippet && (
@@ -1458,7 +1562,7 @@ function LetterStage(props: {
                 <button
                   className="btn primary"
                   type="button"
-                  disabled={props.busy || (props.channel === "whatsapp" && !brand.phone)}
+                  disabled={props.busy || brand.needContact || (props.channel === "whatsapp" && !brand.phone)}
                   onClick={props.onNod}
                 >
                   {props.channel === "whatsapp"
@@ -1486,15 +1590,35 @@ function LetterStage(props: {
               </div>
             </div>
           )}
-          {waiting && brand.isDemo && (
-            <div className="below" style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-              <button className="minor link" type="button" onClick={props.onSimulateReply}>
-                演示：对方回复了 →
-              </button>
-              {props.onSimulateFollowup && (
-                <button className="minor link" type="button" onClick={props.onSimulateFollowup}>
-                  演示：一直没回，跟进稿 →
+          {waiting && (
+            <div className="wait-acts">
+              <label htmlFor="replyPaste">登记对方回复</label>
+              <textarea
+                id="replyPaste"
+                value={props.replyPaste}
+                onChange={(e) => props.onReplyPaste(e.target.value)}
+                placeholder="把对方回信原文贴在这里。系统只根据原文起草下一句，点头前不会发出。"
+                rows={3}
+              />
+              <div className="acts">
+                <button className="btn primary" type="button" disabled={!props.replyPaste.trim() || props.busy} onClick={props.onLogReply}>
+                  登记回复，起草下一句
                 </button>
+                <button className="minor" type="button" disabled={props.busy} onClick={props.onPrepareFollowup}>
+                  一直没回，准备跟进稿
+                </button>
+              </div>
+              {brand.isDemo && (
+                <div className="below" style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                  <button className="minor link" type="button" onClick={props.onSimulateReply}>
+                    演示：对方回复了 →
+                  </button>
+                  {props.onSimulateFollowup && (
+                    <button className="minor link" type="button" onClick={props.onSimulateFollowup}>
+                      演示：一直没回，跟进稿 →
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -1502,7 +1626,9 @@ function LetterStage(props: {
         {waiting ? (
           <p className="note" style={{ marginTop: 16 }}>
             {brand.dryRun
-              ? "演示：这里只改变了界面状态，没有真的发出任何邮件。"
+              ? brand.isDemo
+                ? "演示：这里只改变了界面状态，没有真的发出任何邮件。"
+                : "这封没有真的发出。登记回复或准备跟进稿之后，仍要点头才会发出。"
               : "有回复或到点跟进时，会回到这里等你点头。"}
           </p>
         ) : (
@@ -1560,6 +1686,38 @@ function BookView(props: {
   );
 }
 
+function FillContactBox(props: {
+  busy: boolean;
+  onFill: (input: { email: string; phone: string; wechatId: string }) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [wechatId, setWechatId] = useState("");
+  return (
+    <form
+      className="fill-box"
+      onSubmit={(e) => {
+        e.preventDefault();
+        props.onFill({ email: email.trim(), phone: phone.trim(), wechatId: wechatId.trim() });
+      }}
+    >
+      <b>官网没写出完整联系方式</b>
+      <p className="why">只填你在官网或对方回复里核对到的。系统不会编造，补全前不会发出。</p>
+      <label htmlFor="fillEmail">邮箱</label>
+      <input id="fillEmail" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="对方公开写出的邮箱" />
+      <label htmlFor="fillPhone">手机</label>
+      <input id="fillPhone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="对方公开写出的手机号" />
+      <label htmlFor="fillWechat">微信</label>
+      <input id="fillWechat" value={wechatId} onChange={(e) => setWechatId(e.target.value)} placeholder="对方公开写出的微信号" />
+      <div className="acts" style={{ marginTop: 14 }}>
+        <button className="btn primary" type="submit" disabled={props.busy || !(email.trim() || phone.trim() || wechatId.trim())}>
+          补上这些联系方式
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function HandoffView(props: {
   brand: Brand;
   busy: boolean;
@@ -1567,18 +1725,23 @@ function HandoffView(props: {
   onConfirm: () => void;
 }) {
   const brief = (props.brand.handoffBrief || "").split(/\n\n+/).filter(Boolean);
+  const handed = props.brand.sendStatus === "handed_off";
   return (
     <section className="view result">
       <div className="wrap" style={{ paddingBottom: 48 }}>
         <div className="crumb">
           <button type="button" onClick={props.onBack}>
-            ← 回约定
+            ← 回建联台
           </button>
         </div>
         <h1 className="title">
-          {props.brand.name} <em>约在{props.brand.bookingNote || "已约上"}</em>
+          {props.brand.name} <em>{handed ? "已交接" : `约在${props.brand.bookingNote || "已约上"}`}</em>
         </h1>
-        <p className="why">交接说明已经整理好。你确认后，标为已交接。不会自动外发。</p>
+        <p className="why">
+          {handed
+            ? "交接说明已经确认。没有自动外发。"
+            : "交接说明已经整理好。你确认后，标为已交接。不会自动外发。"}
+        </p>
         <div className="letter">
           <div className="lbl">交接说明</div>
           {brief.map((line, i) => (
@@ -1588,15 +1751,19 @@ function HandoffView(props: {
             </div>
           ))}
           {!brief.length && <p className="why">还没有交接说明。</p>}
-          <div className="foot">
-            <div className="acts">
-              <button className="btn primary" type="button" disabled={props.busy} onClick={props.onConfirm}>
-                确认，交给后续提案
-              </button>
+          {!handed && (
+            <div className="foot">
+              <div className="acts">
+                <button className="btn primary" type="button" disabled={props.busy} onClick={props.onConfirm}>
+                  确认，交给后续提案
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
-        <p className="note" style={{ marginTop: 16 }}>确认前不会标为已交接。</p>
+        <p className="note" style={{ marginTop: 16 }}>
+          {handed ? "这单已经交给后续提案。" : "确认前不会标为已交接。"}
+        </p>
       </div>
     </section>
   );

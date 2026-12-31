@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import "../(native)/native.css";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -26,38 +27,32 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-blue-50 p-6">
-      <form onSubmit={onSubmit} className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="mb-6">
-          <div className="text-2xl font-semibold tracking-tight text-slate-900">建联</div>
-          <p className="mt-1 text-sm text-slate-500">说出要找谁，点头才发出</p>
-          <p className="mt-1 text-xs text-slate-400">登录后说出这次想找什么样的品牌</p>
-        </div>
-        <label className="block text-sm font-medium text-slate-700">邮箱</label>
+    <div className="login-desk">
+      <form onSubmit={onSubmit} className="login-sheet">
+        <img src="/mark.svg" alt="" width={44} height={44} />
+        <div className="login-brand">建联</div>
+        <p className="login-lead">先处理该回的，再开新的建联。点头才发出。</p>
+        <label htmlFor="login-email">邮箱</label>
         <input
-          className="mt-1 mb-4 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+          id="login-email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           type="email"
           required
         />
-        <label className="block text-sm font-medium text-slate-700">密码</label>
+        <label htmlFor="login-password">密码</label>
         <input
-          className="mt-1 mb-4 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+          id="login-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           type="password"
           required
         />
-        {error ? <p className="mb-3 text-sm text-red-600">{error}</p> : null}
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
-        >
-          {loading ? "登录中…" : "登录"}
+        {error ? <p className="login-error">{error}</p> : null}
+        <button className="btn primary" type="submit" disabled={loading}>
+          {loading ? "登录中…" : "进入建联台"}
         </button>
-        <p className="mt-4 text-xs text-slate-400">账号由管理员开通。默认管理员 admin@jianlian.local / admin12345</p>
+        <p className="login-fine">账号由管理员开通。默认管理员 admin@jianlian.local / admin12345</p>
       </form>
     </div>
   );

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser, unauthorized, notFound } from "@/lib/tenant";
+import { serializeBrandRecord } from "@/lib/outreach/desk";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -18,32 +19,6 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     notice: run.notice,
     judgment: run.judgment,
     whyNote: run.whyNote,
-    brands: run.brands.map((b) => ({
-      id: b.id,
-      name: b.name,
-      meta: b.meta,
-      who: b.who,
-      why: b.why,
-      sources: b.sources,
-      contactHint: b.contactHint,
-      email: b.email,
-      needContact: b.needContact,
-      suggestKeep: b.suggestKeep,
-      decision: b.decision,
-      isDemo: b.isDemo,
-      draftSubject: b.draftSubject,
-      draftBody: b.draftBody,
-      draftEvidence: b.draftEvidence,
-      sendStatus: b.sendStatus,
-      dryRun: b.dryRun,
-      replyFrom: b.replyFrom,
-      replySnippet: b.replySnippet,
-      replyRead: b.replyRead,
-      replyDraft: b.replyDraft,
-      followupBody: b.followupBody,
-      bookingNote: b.bookingNote,
-      handoffBrief: b.handoffBrief,
-      sortOrder: b.sortOrder,
-    })),
+    brands: run.brands.map((b) => serializeBrandRecord(b)),
   });
 }

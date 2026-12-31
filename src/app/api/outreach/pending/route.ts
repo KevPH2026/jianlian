@@ -44,7 +44,7 @@ export async function GET() {
     });
   }
 
-  return NextResponse.json({ items: items.slice(0, 3) });
+  return NextResponse.json({ items: items.slice(0, 12) });
 }
 
 /**

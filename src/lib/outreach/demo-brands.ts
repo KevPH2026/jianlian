@@ -210,6 +210,4 @@ export function buildHandoffBrief(input: {
   return lines.join("\n\n");
 }
 
-export function publicSearchConfigured(): boolean {
-  return Boolean(process.env.PUBLIC_SEARCH_API_KEY && process.env.PUBLIC_SEARCH_API_KEY.trim());
-}
+export { publicSearchConfigured } from "./public-search";

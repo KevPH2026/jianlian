@@ -270,6 +270,10 @@ model OutreachBrand {
   email         String?
   phone         String?
   whatsappStatus String   @default("unknown")
+  wechatId      String?
+  wechatNote    String    @default("")
+  whatsappNote  String    @default("")
+  socials       Json      @default("[]")
   sendChannel   String    @default("")
   needContact   Boolean   @default(false)
   suggestKeep   Boolean   @default(true)

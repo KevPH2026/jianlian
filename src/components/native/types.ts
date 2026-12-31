@@ -1,3 +1,11 @@
+export type SocialLink = {
+  network: string;
+  label: string;
+  url: string | null;
+  note: string;
+  source: string;
+};
+
 export type Brand = {
   id: string;
   name: string;
@@ -9,6 +17,10 @@ export type Brand = {
   email: string | null;
   phone: string | null;
   whatsappStatus: string;
+  wechatId?: string | null;
+  wechatNote?: string;
+  whatsappNote?: string;
+  socials?: SocialLink[];
   sendChannel: string;
   needContact: boolean;
   suggestKeep: boolean;
@@ -48,10 +60,46 @@ export type PendingItem = {
   isDemo: boolean;
 };
 
+export type DeskKind = "reply" | "followup" | "nod" | "waiting" | "needContact" | "booked" | "handedOff";
+
+export type DeskItem = {
+  kind: DeskKind;
+  brandId: string;
+  name: string;
+  meta: string;
+  title: string;
+  subtitle: string;
+  email: string | null;
+  phone: string | null;
+  wechatId: string | null;
+  isDemo: boolean;
+  sendStatus: string;
+};
+
+export type DeskPayload = {
+  reply: DeskItem[];
+  followup: DeskItem[];
+  nod: DeskItem[];
+  waiting: DeskItem[];
+  needContact: DeskItem[];
+  booked: DeskItem[];
+  handedOff: DeskItem[];
+  counts: {
+    reply: number;
+    followup: number;
+    nod: number;
+    waiting: number;
+    needContact: number;
+    booked: number;
+    handedOff: number;
+  };
+};
+
 export type View =
   | "start"
   | "searching"
   | "result"
+  | "board"
   | "swipe"
   | "summary"
   | "letter"

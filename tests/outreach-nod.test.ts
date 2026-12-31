@@ -60,7 +60,7 @@ describe("演示品牌", () => {
     }
   });
 
-  it("未配置公开搜索", () => {
+  it("未配置搜索 key", () => {
     expect(publicSearchConfigured()).toBe(false);
   });
 });
