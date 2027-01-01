@@ -478,7 +478,7 @@ export function extractProductImageFromHtml(
 }
 
 const STOP_EN = new Set(
-  "the a an and or of for to in on with from by our your their this that these those is are was were be been being it its we you they as at into over under about more most free new best shop buy sale home page official website store online shipping returns welcome discover explore learn read more click here domain example examples brand brands company companies contact about amp".split(
+  "the a an and or of for to in on with from by our your their this that these those is are was were be been being it its we you they as at into over under about more most free new best shop buy sale home page official website store online shipping returns welcome discover explore learn read more click here domain example examples brand brands company companies contact about amp world worlds made like natural materials material planet created comfiest actually wear follow flock".split(
     " ",
   ),
 );
@@ -487,65 +487,140 @@ const STOP_ZH = new Set(
     " ",
   ),
 );
+const WEAK_SINGLE = new Set("comfortable sustainable world made".split(" "));
+const HEADING_SKIP =
+  /^(customer favorites|popular picks|new arrivals|best sellers|added to cart|men'?s|women'?s|mens|womens|follow the flock|refund policy|privacy policy|shipping policy|terms of service|table of contents|questions or concerns)$/i;
+const PRODUCT_HINT =
+  /shoe|shoes|sock|socks|flat|flats|apparel|clothing|runner|cruiser|slip|sneaker|boot|sandal|bag|wear|collection|merino|wool|eucalyptus|男|女|鞋|袜|服|衣|包/i;
 
-function pushKeyword(out: string[], raw: string) {
+function cleanPhrase(raw: string): string {
   let w = decodeEntities(raw).replace(/\s+/g, " ").trim();
-  w = w.replace(/^[,，、|;；:：.\-–—]+|[,，、|;；:：.\-–—]+$/g, "");
-  if (!w) return;
-  if (w.length < 2 || w.length > 28) return;
-  if (/^https?:/i.test(w)) return;
-  if (/^\d+$/.test(w)) return;
-  const lower = w.toLowerCase();
-  if (STOP_EN.has(lower)) return;
-  if (STOP_ZH.has(w)) return;
-  if (!out.some((x) => x.toLowerCase() === lower)) out.push(w);
+  w = w.replace(/^[,，、|;；:：.\-–—'"“”‘’]+|[,，、|;；:：.\-–—'"“”‘’]+$/g, "");
+  w = w.replace(/^(the|a|an|our|your)\s+/i, "");
+  w = w.replace(/^world[’']s\s+/i, "");
+  w = w.replace(/^most\s+/i, "");
+  w = w.replace(/\s+made\s+(with|from|of)\b.*$/i, "");
+  return w.replace(/\s+/g, " ").trim();
 }
 
-/** 关键词只来自页面标题、描述、商品名、可见文案，不编造。 */
-export function extractProductKeywordsFromHtml(html: string, brandName: string): string[] {
+function pushKeyword(out: string[], raw: string) {
+  const w = cleanPhrase(raw);
+  if (!w) return;
+  if (w.length < 2 || w.length > 42) return;
+  if (/^https?:/i.test(w)) return;
+  if (/^\d+$/.test(w)) return;
+  if (/[{}=<>]|item\.|productName/i.test(w)) return;
+  const lower = w.toLowerCase().replace(/[’']/g, "");
+  if (STOP_EN.has(lower) || STOP_ZH.has(w)) return;
+  const words = lower.split(/\s+/);
+  if (words.length === 1 && (STOP_EN.has(words[0]) || WEAK_SINGLE.has(words[0]))) return;
+  if (words.every((x) => STOP_EN.has(x.replace(/[’']/g, "")))) return;
+  if (!out.some((x) => x.toLowerCase() === w.toLowerCase())) out.push(w);
+}
+
+function splitListPhrases(text: string): string[] {
+  const cleaned = decodeEntities(text).replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  if (!cleaned) return [];
+  const parts = cleaned.split(/\s*(?:,|，|、|;|；|\||\/)\s*|\s+\band\b\s+/i);
   const out: string[] = [];
+  for (const part of parts) {
+    const phrase = cleanPhrase(part);
+    if (phrase) out.push(phrase);
+    const like = part.match(/\blike\s+(.+)$/i);
+    if (like) {
+      for (const bit of like[1].split(/\s+\band\b\s+|,/i)) {
+        const m = cleanPhrase(bit);
+        if (m) out.push(m);
+      }
+    }
+  }
+  return out;
+}
+
+function collectProductNames(html: string): string[] {
+  const names: string[] = [];
+  const decoded = html;
+  const patterns = [
+    /data-product-name=["']([^"']+)["']/gi,
+    /"productName"\s*:\s*"([^"]+)"/gi,
+    /"product_name"\s*:\s*"([^"]+)"/gi,
+  ];
+  for (const re of patterns) {
+    for (const m of decoded.matchAll(re)) {
+      const name = cleanPhrase(m[1]);
+      if (!name || name.includes(".") || /^item\b/i.test(name)) continue;
+      if (!names.some((x) => x.toLowerCase() === name.toLowerCase())) names.push(name);
+    }
+  }
+  return names;
+}
+
+function scorePhrase(k: string): number {
+  const low = k.toLowerCase();
+  let score = 0;
+  const words = low.split(/\s+/);
+  if (words.length >= 2) score += 4;
+  if (words.length >= 3) score += 1;
+  if (PRODUCT_HINT.test(k)) score += 3;
+  if (/runner|cruiser|slip on|sock/i.test(k)) score += 4;
+  if (/men'?s|women'?s/i.test(k) && PRODUCT_HINT.test(k)) score += 2;
+  if (words.length === 1) score -= 1;
+  if (/^(comfortable|sustainable|apparel|clothing|flats|shoes)$/i.test(k)) score -= 3;
+  return score;
+}
+
+function stripBrandPrefix(text: string, brandName: string): string {
+  const t = decodeEntities(text).replace(/\s+/g, " ").trim();
+  const b = brandName.trim();
+  if (!b) return t;
+  const re = new RegExp("^" + b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*[:：|\\-–—]\\s*", "i");
+  return t.replace(re, "");
+}
+
+/** 关键词只来自页面标题、描述、商品名、可见文案，不编造。优先能说明具体产品的短语。 */
+export function extractProductKeywordsFromHtml(html: string, brandName: string): string[] {
   const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/\s+/g, " ");
   const desc = extractDescription(html);
   const ogTitle = metaTagContent(html, "og:title");
+  const ogDesc = metaTagContent(html, "og:description");
   const siteName = metaTagContent(html, "og:site_name");
 
-  for (const chunkRaw of [ogTitle, title, desc]) {
+  const phrases: string[] = [];
+  for (const n of collectProductNames(html)) pushKeyword(phrases, n);
+
+  for (const m of html.matchAll(/<(?:h1|h2|h3)[^>]*>([\s\S]*?)<\/(?:h1|h2|h3)>/gi)) {
+    const text = decodeEntities(m[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+    if (!text || text.length > 42) continue;
+    if (HEADING_SKIP.test(text)) continue;
+    if (!PRODUCT_HINT.test(text) && !/[\u4e00-\u9fff]/.test(text)) continue;
+    if (/policy|terms|privacy|cookie|shipping/i.test(text)) continue;
+    pushKeyword(phrases, text);
+  }
+
+  for (const chunkRaw of [desc, ogDesc, ogTitle, title]) {
     if (!chunkRaw) continue;
-    const chunk = decodeEntities(chunkRaw).replace(/&/g, " ");
-    // 英文词
-    for (const m of chunk.matchAll(/[A-Za-z][A-Za-z0-9'+]{1,24}/g)) {
-      pushKeyword(out, m[0]);
+    const chunk = stripBrandPrefix(chunkRaw, brandName || siteName);
+    for (const phrase of splitListPhrases(chunk)) {
+      if (/^(men'?s|women'?s)$/i.test(phrase)) continue;
+      pushKeyword(phrases, phrase);
     }
-    // 中文词块（2–8 字），按顿号/逗号切开
     for (const part of chunk.split(/[,，、|;；|\n]+/)) {
-      const zh = part.match(/[\u4e00-\u9fff]{2,8}/g);
-      if (zh) for (const z of zh) pushKeyword(out, z);
+      const zh = part.match(/[\u4e00-\u9fff]{2,12}/g);
+      if (zh) for (const z of zh) pushKeyword(phrases, z);
     }
   }
 
-  // 商品名常见位置
-  for (const m of html.matchAll(
-    /<(?:h1|h2|h3)[^>]*>([\s\S]*?)<\/(?:h1|h2|h3)>/gi,
-  )) {
-    const text = decodeEntities(m[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-    if (text && text.length <= 40) {
-      for (const part of text.split(/[,，、|;；|]+/)) pushKeyword(out, part.trim());
-    }
-  }
-  for (const m of html.matchAll(
-    /<(?:[^>]*\b(?:product[_-]?title|product[_-]?name|card[_-]?title)[^>]*)>([\s\S]*?)<\/[^>]+>/gi,
-  )) {
-    const text = decodeEntities(m[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-    if (text) pushKeyword(out, text.slice(0, 28));
-  }
-
-  // 去掉品牌名本身及其拆开的词
   const nameLower = brandName.toLowerCase();
   const nameParts = new Set(
     [nameLower, siteName.toLowerCase(), ...brandName.toLowerCase().split(/\s+/), ...siteName.toLowerCase().split(/\s+/)].filter(Boolean),
   );
-  const filtered = out.filter((k) => !nameParts.has(k.toLowerCase()));
-  return filtered.slice(0, 8);
+  const filtered = phrases.filter((k) => !nameParts.has(k.toLowerCase()));
+  const ranked = [...filtered].sort((a, b) => scorePhrase(b) - scorePhrase(a));
+  const dedup: string[] = [];
+  for (const k of ranked) {
+    if (!dedup.some((x) => x.toLowerCase() === k.toLowerCase())) dedup.push(k);
+  }
+  return dedup.slice(0, 8);
 }
 
 export function extractProductInfoFromHtml(

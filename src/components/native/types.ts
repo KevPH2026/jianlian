@@ -101,6 +101,7 @@ export type DeskPayload = {
 
 export type View =
   | "start"
+  | "desk"
   | "searching"
   | "result"
   | "board"

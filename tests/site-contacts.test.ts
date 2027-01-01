@@ -121,6 +121,25 @@ describe("产品图与关键词", () => {
     expect(info.productNote).toBe("");
   });
 
+  it("优先抽出页面上的具体产品名和产品短语", () => {
+    const html = `
+      <html><head>
+        <title>Allbirds: Comfortable, Sustainable Shoes &amp; Apparel</title>
+        <meta name="description" content="Allbirds: The world&#8217;s most comfortable shoes, flats, and clothing made with natural materials like merino wool and eucalyptus. FREE shipping &amp; returns." />
+        <meta property="og:title" content="The World&#8217;s Most Comfortable Shoes" />
+      </head><body>
+        <h2>Men&#39;s Shoes</h2>
+        <div data-product-name="Women&#39;s Tree Runner NZ"></div>
+        <div data-product-name="Men&#39;s Cruiser"></div>
+      </body></html>
+    `;
+    const kws = extractProductKeywordsFromHtml(html, "Allbirds");
+    expect(kws.some((k) => /tree runner|cruiser/i.test(k))).toBe(true);
+    expect(kws.map((k) => k.toLowerCase())).not.toContain("world");
+    expect(kws.map((k) => k.toLowerCase())).not.toContain("made");
+    expect(kws.join(" ").toLowerCase()).not.toMatch(/\bworld\b/);
+  });
+
   it("没有产品信息时诚实说明，不编造", () => {
     const html = "<html><head><title>Brand</title></head><body><p>欢迎</p></body></html>";
     const info = extractProductInfoFromHtml(html, "https://example.com/", "Brand");

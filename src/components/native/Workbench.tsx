@@ -543,6 +543,80 @@ export function Workbench() {
 
       <main id="app">
         {view === "start" && (
+          <section className="view start">
+            <div className="inner">
+              <h1>这次想找什么样的品牌？</h1>
+              <form
+                className="ask"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void startSearch(query);
+                }}
+              >
+                <textarea
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="这次想找什么样的品牌？"
+                  placeholder="说一句，或贴名单、贴官网地址"
+                  rows={1}
+                  autoFocus
+                />
+                <button className="btn primary" type="submit" disabled={!query.trim() || busy}>
+                  开始找
+                </button>
+              </form>
+              <div className="chips" aria-hidden="true">
+                <span className="chip">一句话</span>
+                <span className="chip">名单</span>
+                <span className="chip">贴官网</span>
+              </div>
+              {pending[0] && (
+                <button
+                  className="pending"
+                  type="button"
+                  onClick={async () => {
+                    const item = pending[0];
+                    const res = await fetch(`/api/outreach/brand/${item.brandId}`);
+                    if (!res.ok) return;
+                    const b = (await res.json()) as Brand;
+                    setBrands((prev) => {
+                      if (prev.some((x) => x.id === b.id)) {
+                        return prev.map((x) => (x.id === b.id ? { ...x, ...b } : x));
+                      }
+                      return [...prev, b];
+                    });
+                    openPending(item, b);
+                  }}
+                >
+                  <span className="bar" />
+                  <span className="dot" />
+                  <span className="t">
+                    <b>
+                      {pending[0].title}{" "}
+                      {pending[0].isDemo && <span className="demo-tag">演示品牌</span>}
+                    </b>
+                    <p>{pending[0].subtitle}</p>
+                  </span>
+                  <span className="go">去看 →</span>
+                </button>
+              )}
+              <button
+                className="desk-entry"
+                type="button"
+                onClick={() => {
+                  void loadDesk();
+                  setView("desk");
+                }}
+              >
+                今天的建联
+                {desk ? ` · 该回 ${desk.counts.reply} · 该发 ${desk.counts.nod}` : ""}
+                <span aria-hidden="true"> →</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {view === "desk" && (
           <DeskHome
             query={query}
             busy={busy}
@@ -551,6 +625,7 @@ export function Workbench() {
             onQuery={setQuery}
             onStart={() => void startSearch(query)}
             onOpen={(item) => void openDeskItem(item)}
+            onBack={() => setView("start")}
           />
         )}
 

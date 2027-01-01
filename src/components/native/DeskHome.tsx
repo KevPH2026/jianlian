@@ -23,11 +23,19 @@ export function DeskHome(props: {
   onQuery: (q: string) => void;
   onStart: () => void;
   onOpen: (item: DeskItem) => void;
+  onBack?: () => void;
 }) {
   const desk = props.desk;
   return (
     <section className="view desk">
       <div className="wrap">
+        {props.onBack ? (
+          <div className="crumb">
+            <button type="button" onClick={props.onBack}>
+              ← 回到开始
+            </button>
+          </div>
+        ) : null}
         <h1 className="desk-title">今天的建联</h1>
         <p className="desk-lead">先处理该回、该跟、该发的。缺联系方式的先补全。约上的再交接。点头之前，一封都不会发出。</p>
         {!props.deskReady && <p className="desk-lead">正在读取今天的建联。</p>}

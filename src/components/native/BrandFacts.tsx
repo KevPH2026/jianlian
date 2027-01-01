@@ -1,5 +1,18 @@
 import type { Brand, SocialLink } from "./types";
 
+function displayProductImage(url: string): string {
+  try {
+    const u = new URL(url);
+    const width = Number(u.searchParams.get("width") || "0");
+    if (/cdn\.shopify\.com$/i.test(u.hostname) || /shopify/i.test(u.hostname)) {
+      if (!width || width > 640) u.searchParams.set("width", "640");
+    }
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 function factState(value: string | null | undefined, empty: string): { text: string; tone: "yes" | "no" | "maybe" } {
   if (value && value.trim()) return { text: value.trim(), tone: "yes" };
   return { text: empty, tone: "no" };
@@ -74,7 +87,7 @@ export function BrandFacts(props: { brand: Brand; compact?: boolean; onCopied?: 
             <div className="product-photo">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={brand.productImageUrl}
+                src={displayProductImage(brand.productImageUrl)}
                 alt={brand.name + " 产品图"}
                 referrerPolicy="no-referrer"
                 loading="eager"
