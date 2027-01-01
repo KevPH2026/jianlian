@@ -26,6 +26,10 @@ export type Brand = {
   suggestKeep: boolean;
   decision: string | null;
   isDemo: boolean;
+  productImageUrl: string | null;
+  productImageSource: string | null;
+  productKeywords: string[];
+  productNote: string;
   draftSubject: string;
   draftBody: string;
   draftEvidence: string[];

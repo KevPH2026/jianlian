@@ -1,24 +1,26 @@
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --canvas:#F4F5F3;
-  --surface:#FFFFFF;
-  --ink:#111311;
-  --ink2:#2A2E2B;
-  --muted:#5E6762;
-  --faint:#8A938E;
-  --line:#E3E6E3;
-  --accent:#FF4A1C;
-  --accent2:#E03C12;
-  --ok:#0C7A58;
-  --keep:#0C7A58;
-  --keepbg:#E7F5EF;
-  --keepbd:#B7DFCF;
-  --drop:#4E5652;
-  --dropbg:#F1F3F2;
-  --dropbd:#D5DAD7;
-  --amber:#8A5A12;
-  --amberbg:#FFF4DE;
-  --amberbd:#F0D49A;
+  --canvas:#07090F;
+  --surface:rgba(20,24,38,.88);
+  --ink:#F4F6FF;
+  --ink2:#C7CEE0;
+  --muted:#9AA3B8;
+  --faint:#6E7890;
+  --line:rgba(255,255,255,.10);
+  --accent:#7C6CFF;
+  --accent2:#6D5CFF;
+  --ok:#34D399;
+  --keep:#34D399;
+  --keepbg:rgba(16,185,129,.14);
+  --keepbd:rgba(52,211,153,.35);
+  --drop:#94A3B8;
+  --dropbg:rgba(148,163,184,.12);
+  --dropbd:rgba(148,163,184,.28);
+  --amber:#FBBF24;
+  --amberbg:rgba(251,191,36,.12);
+  --amberbd:rgba(251,191,36,.32);
+  --indigo:#7C6CFF;
+  --indigo2:#8B7CFF;
   --font-sans:"Noto Sans SC",system-ui,sans-serif;
   --font-num:var(--font-geist),"Noto Sans SC",system-ui,sans-serif;
 }
@@ -33,7 +35,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid rgba(17,19,17,.28);outline-offset:3px;border-radius:10px}
 .num{font-family:var(--font-num);font-variant-numeric:tabular-nums}
 
-.top{height:64px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 32px;position:relative;z-index:20;background:rgba(244,245,243,.86);backdrop-filter:blur(16px);border-bottom:1px solid transparent}
+.top{height:64px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 32px;position:relative;z-index:20;background:rgba(7,9,15,.72);backdrop-filter:blur(16px);border-bottom:1px solid rgba(255,255,255,.06)}
 .brand{display:flex;align-items:center;gap:10px;cursor:pointer;border-radius:12px;padding:4px 6px 4px 2px}
 .brand img{width:32px;height:32px;display:block}
 .brand .logo{font-size:18px;font-weight:800;letter-spacing:-.03em}
@@ -390,3 +392,26 @@ details.ev .body div{padding:3px 0}
   .desk-title{font-size:32px}
   .channel-pick-opts{grid-template-columns:1fr}
 }
+
+
+/* 产品图与关键词 */
+.product-facts{margin:12px 0 10px;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08)}
+.product-facts-label{font-size:12px;font-weight:800;letter-spacing:1.2px;color:var(--indigo2);margin-bottom:8px}
+.product-facts-body{display:flex;gap:14px;align-items:flex-start}
+.product-photo{flex:none;width:108px}
+.product-photo img{width:108px;height:108px;object-fit:cover;border-radius:14px;border:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.25);display:block}
+.product-src{display:inline-block;margin-top:6px;font-size:12px;color:var(--indigo);font-weight:600;text-decoration:none}
+.product-side{flex:1;min-width:0}
+.kw-row{display:flex;flex-wrap:wrap;gap:6px}
+.kw{display:inline-flex;align-items:center;font-size:12.5px;font-weight:700;color:#E8ECFF;background:rgba(124,108,255,.16);border:1px solid rgba(124,108,255,.28);padding:4px 9px;border-radius:999px}
+.product-note{margin-top:8px;font-size:13.5px;line-height:1.55;color:var(--amber)}
+.login-desk{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:
+  radial-gradient(920px 520px at 50% -18%, rgba(99,102,241,.34), transparent 62%),
+  linear-gradient(180deg,#07090F 0%,#0B1020 48%,#070A12 100%);color:var(--ink)}
+.login-sheet{width:min(420px,100%);background:rgba(18,22,36,.78);border:1px solid rgba(255,255,255,.1);border-radius:24px;padding:32px;backdrop-filter:blur(16px);box-shadow:0 24px 60px -28px rgba(0,0,0,.65)}
+.login-brand{font-size:28px;font-weight:800;margin-top:12px}
+.login-lead,.login-fine{color:var(--muted);font-size:14px;margin-top:8px}
+.login-sheet label{display:block;margin-top:16px;font-size:13px;color:var(--ink2);font-weight:600}
+.login-sheet input{width:100%;margin-top:6px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:var(--ink);padding:12px 14px;font:inherit}
+.login-error{color:#F87171;margin-top:10px;font-size:13px}
+.btn.primary{background:linear-gradient(135deg,#6D5CFF,#4F46E5)!important;color:#fff}

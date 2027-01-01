@@ -1,6 +1,6 @@
 /**
- * 贴进来的是品牌官网网址时：打开这些公开页面，只读取页面上真实写出的邮箱和手机号。
- * 找不到就留空（上层标成待补全），绝不按域名拼邮箱，也不猜号码。
+ * 贴进来的是品牌官网网址时：打开这些公开页面，只读取页面上真实写出的邮箱和手机号，以及页面上真实出现的产品图与关键词。
+ * 找不到就留空并写明（上层标成待补全），绝不按域名拼邮箱，也不猜号码，不编产品信息。
  * 不打开 LinkedIn、Instagram。只访问公网地址，挡掉内网和本机地址。
  */
 
@@ -25,6 +25,10 @@ export type SiteLookup = {
   emailSource: string | null;
   phone: string | null;
   phoneSource: string | null;
+  productImageUrl: string | null;
+  productImageSource: string | null;
+  productKeywords: string[];
+  productNote: string;
   wechatId: string | null;
   wechatNote: string;
   whatsappStatus: "unknown" | "confirmed";
@@ -40,7 +44,8 @@ export type SiteLookup = {
 const MAX_URLS = 10;
 const MAX_PAGES_PER_SITE = 4;
 const MAX_BYTES = 6_000_000;
-const TIMEOUT_MS = 9000;
+const TIMEOUT_MS = 16000;
+const RETRY_TIMEOUT_MS = 22000;
 const UA =
   "Mozilla/5.0 (compatible; JianlianBot/1.0; +reading public contact pages pasted by the user)";
 
@@ -140,43 +145,50 @@ export async function isPublicHttpUrl(raw: string): Promise<boolean> {
 type Fetched = { finalUrl: string; html: string } | null;
 
 async function fetchPublicPage(startUrl: string): Promise<Fetched> {
-  let current = startUrl;
-  for (let hop = 0; hop < 5; hop++) {
-    if (!(await isPublicHttpUrl(current))) return null;
-    if (isBlockedSocialHost(new URL(current).hostname)) return null;
-    let res: Response;
-    try {
-      res = await fetch(current, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: {
-          "user-agent": UA,
-          accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
-          "accept-language": "en-US,en;q=0.8,zh-CN;q=0.6",
-        },
-      });
-    } catch {
-      return null;
-    }
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get("location");
-      if (!loc) return null;
-      try {
-        current = new URL(loc, current).toString();
-      } catch {
-        return null;
+  const tryOnce = async (timeoutMs: number): Promise<Fetched> => {
+
+      let current = startUrl;
+      for (let hop = 0; hop < 5; hop++) {
+        if (!(await isPublicHttpUrl(current))) return null;
+        if (isBlockedSocialHost(new URL(current).hostname)) return null;
+        let res: Response;
+        try {
+          res = await fetch(current, {
+            redirect: "manual",
+            signal: AbortSignal.timeout(timeoutMs),
+            headers: {
+              "user-agent": UA,
+              accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+              "accept-language": "en-US,en;q=0.8,zh-CN;q=0.6",
+            },
+          });
+        } catch {
+          return null;
+        }
+        if (res.status >= 300 && res.status < 400) {
+          const loc = res.headers.get("location");
+          if (!loc) return null;
+          try {
+            current = new URL(loc, current).toString();
+          } catch {
+            return null;
+          }
+          continue;
+        }
+        if (!res.ok) return null;
+        const type = (res.headers.get("content-type") || "").toLowerCase();
+        if (type && !/text\/html|application\/xhtml|text\/plain/.test(type)) return null;
+        const buf = await res.arrayBuffer().catch(() => null);
+        if (!buf) return null;
+        const slice = buf.byteLength > MAX_BYTES ? buf.slice(0, MAX_BYTES) : buf;
+        return { finalUrl: current, html: new TextDecoder("utf-8").decode(slice) };
       }
-      continue;
-    }
-    if (!res.ok) return null;
-    const type = (res.headers.get("content-type") || "").toLowerCase();
-    if (type && !/text\/html|application\/xhtml|text\/plain/.test(type)) return null;
-    const buf = await res.arrayBuffer().catch(() => null);
-    if (!buf) return null;
-    const slice = buf.byteLength > MAX_BYTES ? buf.slice(0, MAX_BYTES) : buf;
-    return { finalUrl: current, html: new TextDecoder("utf-8").decode(slice) };
-  }
-  return null;
+      return null;
+
+  };
+  const firstTry = await tryOnce(TIMEOUT_MS);
+  if (firstTry) return firstTry;
+  return tryOnce(RETRY_TIMEOUT_MS);
 }
 
 function decodeEntities(s: string): string {
@@ -374,6 +386,197 @@ function findContactLinks(html: string, baseUrl: string): string[] {
   return out.slice(0, MAX_PAGES_PER_SITE - 1);
 }
 
+function metaTagContent(html: string, key: string): string {
+  const re1 = new RegExp(
+    `<meta[^>]+(?:property|name)=["']${key}["'][^>]+content=["']([^"']*)["'][^>]*>`,
+    "i",
+  );
+  const re2 = new RegExp(
+    `<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${key}["'][^>]*>`,
+    "i",
+  );
+  const m = html.match(re1) || html.match(re2);
+  return m?.[1] ? decodeEntities(m[1]).trim() : "";
+}
+
+function absolutizeUrl(raw: string, pageUrl: string): string | null {
+  const s = decodeEntities(raw).trim();
+  if (!s || s.startsWith("data:") || s.startsWith("blob:") || s.startsWith("javascript:")) return null;
+  try {
+    const u = new URL(s, pageUrl);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+const LOGO_HINT =
+  /logo|icon|avatar|sprite|favicon|badge|payment|visa|mastercard|paypal|facebook|twitter|instagram|youtube|pinterest|tiktok|apple-touch|placeholder|spinner|loading|1x1|pixel|tracking|banner-ad/i;
+
+function scoreProductImage(src: string, alt: string, className: string, pageUrl: string): number {
+  let score = 0;
+  const blob = `${src} ${alt} ${className}`.toLowerCase();
+  if (LOGO_HINT.test(blob)) score -= 8;
+  if (/\.(svg)(?:$|\?)/i.test(src)) score -= 4;
+  if (/product|products|cdn\.shopify|cloudinary|imgix|\/cdn\/|goods|item|sku|merch|footwear|apparel|shoe|sneaker|bag|watch/i.test(blob)) {
+    score += 5;
+  }
+  if (/og:|twitter:|hero|featured|gallery|primary/i.test(blob)) score += 2;
+  if (/\.(jpe?g|webp|avif|png)(?:$|\?)/i.test(src)) score += 1;
+  try {
+    const host = new URL(pageUrl).hostname.replace(/^www\./, "");
+    const imgHost = new URL(src, pageUrl).hostname.replace(/^www\./, "");
+    if (imgHost === host || imgHost.endsWith("." + host) || /shopify|cloudinary|imgix|akamai|fastly|cloudfront/.test(imgHost)) {
+      score += 1;
+    }
+  } catch {
+    /* ignore */
+  }
+  return score;
+}
+
+/** 从页面真实 HTML 取产品图：优先 og:image / twitter:image，再看商品图。 */
+export function extractProductImageFromHtml(
+  html: string,
+  pageUrl: string,
+): { url: string; source: string } | null {
+  const candidates: { url: string; score: number }[] = [];
+  const push = (raw: string, score: number) => {
+    const abs = absolutizeUrl(raw, pageUrl);
+    if (!abs) return;
+    if (LOGO_HINT.test(abs)) return;
+    candidates.push({ url: abs, score });
+  };
+
+  const og = metaTagContent(html, "og:image") || metaTagContent(html, "og:image:url");
+  if (og) push(og, 12);
+  const tw = metaTagContent(html, "twitter:image") || metaTagContent(html, "twitter:image:src");
+  if (tw) push(tw, 10);
+
+  for (const m of html.matchAll(/<img\b([^>]*)>/gi)) {
+    const attrs = m[1];
+    const src =
+      attrs.match(/\bsrc=["']([^"']+)["']/i)?.[1] ||
+      attrs.match(/\bdata-src=["']([^"']+)["']/i)?.[1] ||
+      attrs.match(/\bdata-original=["']([^"']+)["']/i)?.[1] ||
+      "";
+    if (!src) continue;
+    const alt = attrs.match(/\balt=["']([^"']*)["']/i)?.[1] || "";
+    const className = attrs.match(/\bclass=["']([^"']*)["']/i)?.[1] || "";
+    const abs = absolutizeUrl(src, pageUrl);
+    if (!abs) continue;
+    const score = scoreProductImage(abs, alt, className, pageUrl);
+    if (score >= 4) candidates.push({ url: abs, score });
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0];
+  if (!best || best.score < 4) return null;
+  return { url: best.url, source: pageUrl };
+}
+
+const STOP_EN = new Set(
+  "the a an and or of for to in on with from by our your their this that these those is are was were be been being it its we you they as at into over under about more most free new best shop buy sale home page official website store online shipping returns welcome discover explore learn read more click here domain example examples brand brands company companies contact about amp".split(
+    " ",
+  ),
+);
+const STOP_ZH = new Set(
+  "我们 你们 他们 一个 一些 可以 以及 还有 进行 通过 官网 首页 关于 联系 公司 品牌 官方 网站 在线 商城 旗舰店 欢迎 了解 更多 点击 这里 查看 立即".split(
+    " ",
+  ),
+);
+
+function pushKeyword(out: string[], raw: string) {
+  let w = decodeEntities(raw).replace(/\s+/g, " ").trim();
+  w = w.replace(/^[,，、|;；:：.\-–—]+|[,，、|;；:：.\-–—]+$/g, "");
+  if (!w) return;
+  if (w.length < 2 || w.length > 28) return;
+  if (/^https?:/i.test(w)) return;
+  if (/^\d+$/.test(w)) return;
+  const lower = w.toLowerCase();
+  if (STOP_EN.has(lower)) return;
+  if (STOP_ZH.has(w)) return;
+  if (!out.some((x) => x.toLowerCase() === lower)) out.push(w);
+}
+
+/** 关键词只来自页面标题、描述、商品名、可见文案，不编造。 */
+export function extractProductKeywordsFromHtml(html: string, brandName: string): string[] {
+  const out: string[] = [];
+  const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/\s+/g, " ");
+  const desc = extractDescription(html);
+  const ogTitle = metaTagContent(html, "og:title");
+  const siteName = metaTagContent(html, "og:site_name");
+
+  for (const chunkRaw of [ogTitle, title, desc]) {
+    if (!chunkRaw) continue;
+    const chunk = decodeEntities(chunkRaw).replace(/&/g, " ");
+    // 英文词
+    for (const m of chunk.matchAll(/[A-Za-z][A-Za-z0-9'+]{1,24}/g)) {
+      pushKeyword(out, m[0]);
+    }
+    // 中文词块（2–8 字），按顿号/逗号切开
+    for (const part of chunk.split(/[,，、|;；|\n]+/)) {
+      const zh = part.match(/[\u4e00-\u9fff]{2,8}/g);
+      if (zh) for (const z of zh) pushKeyword(out, z);
+    }
+  }
+
+  // 商品名常见位置
+  for (const m of html.matchAll(
+    /<(?:h1|h2|h3)[^>]*>([\s\S]*?)<\/(?:h1|h2|h3)>/gi,
+  )) {
+    const text = decodeEntities(m[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+    if (text && text.length <= 40) {
+      for (const part of text.split(/[,，、|;；|]+/)) pushKeyword(out, part.trim());
+    }
+  }
+  for (const m of html.matchAll(
+    /<(?:[^>]*\b(?:product[_-]?title|product[_-]?name|card[_-]?title)[^>]*)>([\s\S]*?)<\/[^>]+>/gi,
+  )) {
+    const text = decodeEntities(m[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+    if (text) pushKeyword(out, text.slice(0, 28));
+  }
+
+  // 去掉品牌名本身及其拆开的词
+  const nameLower = brandName.toLowerCase();
+  const nameParts = new Set(
+    [nameLower, siteName.toLowerCase(), ...brandName.toLowerCase().split(/\s+/), ...siteName.toLowerCase().split(/\s+/)].filter(Boolean),
+  );
+  const filtered = out.filter((k) => !nameParts.has(k.toLowerCase()));
+  return filtered.slice(0, 8);
+}
+
+export function extractProductInfoFromHtml(
+  html: string,
+  pageUrl: string,
+  brandName: string,
+): {
+  productImageUrl: string | null;
+  productImageSource: string | null;
+  productKeywords: string[];
+  productNote: string;
+} {
+  const img = extractProductImageFromHtml(html, pageUrl);
+  const keywords = extractProductKeywordsFromHtml(html, brandName);
+  let productNote = "";
+  if (!img && keywords.length === 0) {
+    productNote = "还不知道做什么产品：打开的页面上没有读到可用的产品图或关键词。";
+  } else if (!img) {
+    productNote = "页面上读到了关键词，但没有可用的产品图。";
+  } else if (keywords.length === 0) {
+    productNote = "读到了产品图，但页面上没有抽出明确的产品关键词。";
+  }
+  return {
+    productImageUrl: img?.url ?? null,
+    productImageSource: img?.source ?? null,
+    productKeywords: keywords,
+    productNote,
+  };
+}
+
+
 export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
   const u = new URL(inputUrl);
   const host = u.hostname;
@@ -386,6 +589,10 @@ export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
     emailSource: null,
     phone: null,
     phoneSource: null,
+    productImageUrl: null,
+    productImageSource: null,
+    productKeywords: [],
+    productNote: "还不知道做什么产品：这个网址没有打开，无法读取产品信息。",
     ...emptyPresence(),
     openedPages: [],
     status: "failed",
@@ -396,6 +603,7 @@ export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
     return {
       ...base,
       status: "skipped",
+      productNote: "还不知道做什么产品：LinkedIn / Instagram 链接按规则不打开。",
       note: "这是 LinkedIn 或 Instagram 的链接，按规则不去打开这类页面。联系方式待补全。",
     };
   }
@@ -409,7 +617,11 @@ export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
     }
   }
   if (!first) {
-    return { ...base, note: "这个网址这次没能打开，没有读到页面内容。联系方式待补全。" };
+    return {
+      ...base,
+      note: "这个网址这次没能打开（超时或无法读取），没有读到页面内容。联系方式待补全。",
+      productNote: "还不知道做什么产品：页面没打开，没有读到产品图或关键词。",
+    };
   }
 
   const pages: { url: string; html: string }[] = [{ url: first.finalUrl, html: first.html }];
@@ -435,14 +647,41 @@ export async function lookupBrandSite(inputUrl: string): Promise<SiteLookup> {
     presence = mergePresence(presence, extractPresenceFromHtml(p.html, p.url));
   }
 
+  const name = extractTitle(first.html, host);
+  let product = extractProductInfoFromHtml(first.html, first.finalUrl, name);
+  if (!product.productImageUrl || product.productKeywords.length === 0) {
+    for (const p of pages.slice(1)) {
+      const alt = extractProductInfoFromHtml(p.html, p.url, name);
+      if (!product.productImageUrl && alt.productImageUrl) {
+        product = {
+          ...product,
+          productImageUrl: alt.productImageUrl,
+          productImageSource: alt.productImageSource,
+        };
+      }
+      if (!product.productKeywords.length && alt.productKeywords.length) {
+        product = { ...product, productKeywords: alt.productKeywords };
+      }
+      if (product.productImageUrl && product.productKeywords.length) break;
+    }
+  }
+  if (product.productImageUrl && product.productKeywords.length) product = { ...product, productNote: "" };
+  else if (product.productImageUrl && !product.productKeywords.length) product = { ...product, productNote: "读到了产品图，但页面上没有抽出明确的产品关键词。" };
+  else if (!product.productImageUrl && product.productKeywords.length) product = { ...product, productNote: "页面上读到了关键词，但没有可用的产品图。" };
+  else product = { ...product, productNote: "还不知道做什么产品：打开的页面上没有读到可用的产品图或关键词。" };
+
   return {
     ...base,
-    name: extractTitle(first.html, host),
+    name,
     description: extractDescription(first.html),
     email: bestEmail?.email ?? null,
     emailSource: bestEmail?.source ?? null,
     phone: phone?.phone ?? null,
     phoneSource: phone?.source ?? null,
+    productImageUrl: product.productImageUrl,
+    productImageSource: product.productImageSource,
+    productKeywords: product.productKeywords,
+    productNote: product.productNote,
     ...presence,
     openedPages: pages.map((p) => p.url),
     status: "ok",

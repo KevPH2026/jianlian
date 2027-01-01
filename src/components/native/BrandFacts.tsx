@@ -67,6 +67,42 @@ export function BrandFacts(props: { brand: Brand; compact?: boolean; onCopied?: 
         </div>
         <span className={`tag ${sugCls}`}>{sug}</span>
       </div>
+      <div className="product-facts">
+        <div className="product-facts-label">做什么产品</div>
+        <div className="product-facts-body">
+          {brand.productImageUrl ? (
+            <div className="product-photo">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={brand.productImageUrl}
+                alt={brand.name + " 产品图"}
+                referrerPolicy="no-referrer"
+                loading="eager"
+              />
+              {brand.productImageSource ? (
+                <a className="product-src" href={brand.productImageSource} target="_blank" rel="noreferrer">
+                  图来自该页
+                </a>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="product-side">
+            {(brand.productKeywords || []).length > 0 ? (
+              <div className="kw-row">
+                {brand.productKeywords.map((k) => (
+                  <span className="kw" key={k}>
+                    {k}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {brand.productNote ? <div className="product-note">{brand.productNote}</div> : null}
+            {!brand.productImageUrl && !(brand.productKeywords || []).length && !brand.productNote ? (
+              <div className="product-note">还不知道做什么产品。</div>
+            ) : null}
+          </div>
+        </div>
+      </div>
       <dl className="facts-grid">
         <Fact
           k="邮箱"

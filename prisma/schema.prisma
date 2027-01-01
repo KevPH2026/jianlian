@@ -282,6 +282,10 @@ model OutreachBrand {
   draftSubject  String    @default("")
   draftBody     String    @default("")
   draftEvidence String[]  @default([])
+  productImageUrl    String?
+  productImageSource String?
+  productKeywords    String[]  @default([])
+  productNote        String    @default("")
   noddedAt      DateTime?
   noddedBody    String?
   sendStatus    String    @default("none")

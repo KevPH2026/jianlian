@@ -3,6 +3,9 @@ import {
   extractWebsiteUrls,
   extractEmailsFromHtml,
   extractPhonesFromHtml,
+  extractProductImageFromHtml,
+  extractProductKeywordsFromHtml,
+  extractProductInfoFromHtml,
   isBlockedSocialHost,
   isPublicHttpUrl,
   candidateSiteUrls,
@@ -90,5 +93,44 @@ describe("安全边界", () => {
     expect(await isPublicHttpUrl("http://169.254.169.254/latest")).toBe(false);
     expect(await isPublicHttpUrl("http://10.0.0.1/")).toBe(false);
     expect(await isPublicHttpUrl("file:///etc/passwd")).toBe(false);
+  });
+});
+
+
+describe("产品图与关键词", () => {
+  it("优先取 og:image，并留下页面来源", () => {
+    const html = `
+      <html><head>
+        <meta property="og:image" content="/cdn/products/wool-runner.jpg" />
+        <meta property="og:title" content="Wool Runner shoes" />
+        <meta name="description" content="Comfortable shoes made with merino wool and eucalyptus." />
+        <title>Allbirds | Wool Runner</title>
+      </head>
+      <body>
+        <img class="logo" src="/logo.png" alt="logo" />
+        <h1>Wool Runner</h1>
+      </body></html>
+    `;
+    const img = extractProductImageFromHtml(html, "https://www.allbirds.com/");
+    expect(img?.url).toBe("https://www.allbirds.com/cdn/products/wool-runner.jpg");
+    expect(img?.source).toBe("https://www.allbirds.com/");
+    const kws = extractProductKeywordsFromHtml(html, "Allbirds");
+    expect(kws.some((k) => /wool|runner|shoes|merino|eucalyptus/i.test(k))).toBe(true);
+    const info = extractProductInfoFromHtml(html, "https://www.allbirds.com/", "Allbirds");
+    expect(info.productImageUrl).toContain("wool-runner.jpg");
+    expect(info.productNote).toBe("");
+  });
+
+  it("没有产品信息时诚实说明，不编造", () => {
+    const html = "<html><head><title>Brand</title></head><body><p>欢迎</p></body></html>";
+    const info = extractProductInfoFromHtml(html, "https://example.com/", "Brand");
+    expect(info.productImageUrl).toBeNull();
+    expect(info.productKeywords.length).toBe(0);
+    expect(info.productNote).toContain("还不知道做什么产品");
+  });
+
+  it("logo 图不当成产品图", () => {
+    const html = '<html><body><img class="site-logo" src="/assets/logo.png" alt="brand logo" /></body></html>';
+    expect(extractProductImageFromHtml(html, "https://example.com/")).toBeNull();
   });
 });
