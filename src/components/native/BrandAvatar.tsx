@@ -13,9 +13,23 @@ export function getBrandKeywords(brand: Pick<Brand, "productKeywords" | "meta">)
     .slice(0, 3);
 }
 
+function cardImageUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const width = Number(u.searchParams.get("width") || "0");
+    const shopifyCdn = /shopify/i.test(u.hostname) || /\/cdn\/shop\//i.test(u.pathname);
+    if (shopifyCdn && (!width || width > 800)) {
+      u.searchParams.set("width", "800");
+    }
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 export function getBrandImages(brand: Pick<Brand, "productImageUrl">): string[] {
   if (!brand.productImageUrl) return [];
-  return [brand.productImageUrl];
+  return [cardImageUrl(brand.productImageUrl)];
 }
 
 export function getContactLines(brand: Brand): { ok: boolean; text: string }[] {
@@ -68,20 +82,24 @@ export function BrandAvatar({
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const initial = (name || "?").trim().slice(0, 2);
+  const src = imageUrl ? cardImageUrl(imageUrl) : null;
 
   return (
     <div
       className="t-avatar-ring"
       style={{ width: size, height: size, fontSize: Math.max(14, Math.round(size * 0.34)) }}
     >
-      {(!imageUrl || failed || !loaded) ? (
+      {(!src || failed || !loaded) ? (
         <span className="t-avatar-mono">{initial}</span>
       ) : null}
-      {imageUrl && !failed ? (
+      {src && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={imageUrl}
+          src={src}
           alt={name}
+          ref={(el) => {
+            if (el?.complete && el.naturalWidth > 0) setLoaded(true);
+          }}
           onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
           draggable={false}
@@ -132,6 +150,7 @@ export function BrandPhotoStage({
   compact?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const images = getBrandImages(brand);
   const activeUrl = images[imageIdx] || images[0] || null;
   const initial = (brand.name || "?").trim().slice(0, 2);
@@ -149,10 +168,16 @@ export function BrandPhotoStage({
           className="t-photo-img"
           src={activeUrl}
           alt={brand.name}
+          ref={(el) => {
+            if (el?.complete && el.naturalWidth > 0) setLoaded(true);
+          }}
+          onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
           draggable={false}
+          style={{ opacity: loaded ? 1 : 0 }}
         />
-      ) : (
+      ) : null}
+      {(!activeUrl || failed || !loaded) ? (
         <div className="t-photo-fallback">
           <div className="t-photo-monogram">{initial}</div>
           <div className="t-photo-note">
@@ -161,7 +186,7 @@ export function BrandPhotoStage({
               : brand.meta || "官网未抓到产品图"}
           </div>
         </div>
-      )}
+      ) : null}
       {!compact && images.length > 1 ? (
         <div className="t-photo-tap-zones">
           <div onClick={onPrevImage} />
