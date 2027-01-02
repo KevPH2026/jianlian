@@ -22,6 +22,7 @@ model User {
   setting           Setting?
   sendLogs          SendLog[]
   alignmentBookings AlignmentBooking[]
+  outreachRuns      OutreachRun[]
 }
 
 model Contact {
@@ -214,6 +215,13 @@ model Setting {
   waAccessToken   String   @default("")
   waVerifyToken   String   @default("jianlian-verify")
   waApiVersion    String   @default("v21.0")
+  mcpEndpointUrl  String   @default("")
+  smtpHost        String   @default("")
+  smtpPort        String   @default("587")
+  smtpUser        String   @default("")
+  smtpPass        String   @default("")
+  smtpFrom        String   @default("")
+  smtpSecure      Boolean  @default(false)
   updatedAt       DateTime @updatedAt
 
   @@index([waVerifyToken])
@@ -228,4 +236,71 @@ model SendLog {
   createdAt DateTime @default(now())
 
   @@index([userId, channel, createdAt])
+}
+
+
+model OutreachRun {
+  id         String          @id @default(cuid())
+  userId     String
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  query      String
+  status     String          @default("ready")
+  judgment   String          @default("")
+  whyNote    String          @default("")
+  sourceMode String          @default("demo")
+  notice     String          @default("")
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  brands     OutreachBrand[]
+
+  @@index([userId, createdAt])
+}
+
+model OutreachBrand {
+  id            String    @id @default(cuid())
+  runId         String
+  run           OutreachRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  contactId     String?
+  name          String
+  meta          String    @default("")
+  who           String    @default("")
+  why           String    @default("")
+  sources       String[]  @default([])
+  contactHint   String    @default("")
+  email         String?
+  phone         String?
+  whatsappStatus String   @default("unknown")
+  wechatId      String?
+  wechatNote    String    @default("")
+  whatsappNote  String    @default("")
+  socials       Json      @default("[]")
+  sendChannel   String    @default("")
+  needContact   Boolean   @default(false)
+  suggestKeep   Boolean   @default(true)
+  decision      String?
+  isDemo        Boolean   @default(true)
+  draftSubject  String    @default("")
+  draftBody     String    @default("")
+  draftEvidence String[]  @default([])
+  productImageUrl    String?
+  productImageSource String?
+  productKeywords    String[]  @default([])
+  productNote        String    @default("")
+  noddedAt      DateTime?
+  noddedBody    String?
+  sendStatus    String    @default("none")
+  dryRun        Boolean   @default(false)
+  replyFrom     String    @default("")
+  replySnippet  String    @default("")
+  replyRead     String    @default("")
+  replyDraft    String    @default("")
+  followupBody  String    @default("")
+  bookingNote   String    @default("")
+  handoffBrief  String    @default("")
+  sortOrder     Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([runId, sortOrder])
+  @@index([runId, sendStatus])
 }

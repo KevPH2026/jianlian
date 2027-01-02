@@ -13,3 +13,10 @@ body {
 input, select, textarea {
   @apply outline-none;
 }
+
+
+body:has(.native-app) {
+  @apply bg-transparent text-inherit;
+  background: #07090F !important;
+  color: #F4F6FF !important;
+}

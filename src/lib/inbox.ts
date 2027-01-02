@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import { digitsPhone, phonesMatch } from "./utils";
 import { applyInboundReply } from "./sequence";
+import { syncOutreachReply } from "./outreach/inbound";
 
 export async function findContactByPhone(phone: string, userId: string) {
   const digits = digitsPhone(phone);
@@ -116,6 +117,12 @@ export async function recordInboundReply(opts: {
       data: { status: "replied" },
     });
   }
+
+  await syncOutreachReply({
+    userId: contact.userId,
+    email: contact.email,
+    snippet: opts.body,
+  });
 
   return contact;
 }
