@@ -16,6 +16,10 @@ export type DeskItem = {
   wechatId: string | null;
   isDemo: boolean;
   sendStatus: string;
+  productImageUrl: string | null;
+  productKeywords: string[];
+  decision: string | null;
+  sortOrder: number;
 };
 
 function serializeDeskBrand(b: {
@@ -27,6 +31,10 @@ function serializeDeskBrand(b: {
   wechatId: string | null;
   isDemo: boolean;
   sendStatus: string;
+  productImageUrl?: string | null;
+  productKeywords?: string[];
+  decision?: string | null;
+  sortOrder?: number;
 }) {
   return {
     brandId: b.id,
@@ -37,6 +45,10 @@ function serializeDeskBrand(b: {
     wechatId: b.wechatId,
     isDemo: b.isDemo,
     sendStatus: b.sendStatus,
+    productImageUrl: b.productImageUrl ?? null,
+    productKeywords: b.productKeywords ?? [],
+    decision: b.decision ?? null,
+    sortOrder: b.sortOrder ?? 0,
   };
 }
 
@@ -59,6 +71,9 @@ function classifyDeskBrand(b: {
   wechatId: string | null;
   isDemo: boolean;
   sendStatus: string;
+  productImageUrl?: string | null;
+  productKeywords?: string[];
+  sortOrder?: number;
   replyDraft: string;
   followupBody: string;
   draftBody: string;
@@ -100,15 +115,15 @@ function classifyDeskBrand(b: {
       ...base,
       kind: "reply",
       title: `${b.name} 回复了`,
-      subtitle: "下一句已经起草好，等你点头。没点头不会发出。",
+      subtitle: "对方回复了，下一句等你点头",
     };
   }
   if (b.sendStatus === "followup" && b.followupBody) {
     return {
       ...base,
       kind: "followup",
-      title: `${b.name} 一直没回，跟进稿等你点头`,
-      subtitle: "到点不等于发出。点头之前这封不会发出。",
+      title: `${b.name} 跟进稿等你点头`,
+      subtitle: "跟进稿等你点头",
     };
   }
   if (
@@ -121,7 +136,7 @@ function classifyDeskBrand(b: {
       ...base,
       kind: "nod",
       title: `${b.name} 的第一封等你点头`,
-      subtitle: "你点头之前，一封都不会发出。",
+      subtitle: "第一封等你点头",
     };
   }
   if (b.sendStatus === "waiting" || b.sendStatus === "sent" || b.sendStatus === "wa_ready") {
@@ -129,19 +144,15 @@ function classifyDeskBrand(b: {
       ...base,
       kind: "waiting",
       title: `${b.name} 已建联，在等回复`,
-      subtitle: b.dryRun ? "这封没有真的发出。可以登记对方回复，或准备跟进稿。" : "对方回了就登记；一直没回就准备跟进稿。",
+      subtitle: b.sendStatus === "wa_ready" ? "已带到 WhatsApp，在等回复" : "已建联，在等回复",
     };
   }
   if (b.needContact) {
     return {
       ...base,
       kind: "needContact",
-      title: `${b.name} 还缺联系方式`,
-      subtitle: /没能打开/.test(b.who)
-        ? "官网这次没打开。没有编造，补全前不发。"
-        : b.wechatId
-          ? "官网写出了微信，但没写邮箱或手机。补全前不发邮件。"
-          : "官网没写出邮箱或手机。没有编造，补全前不发。",
+      title: `${b.name} 待补全`,
+      subtitle: "待补全，补全前不发",
     };
   }
   return null;
@@ -153,7 +164,7 @@ export async function getDeskForUser(userId: string) {
       run: { userId },
       OR: [{ decision: null }, { decision: { not: "drop" } }],
     },
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }],
     take: 120,
   });
 
@@ -187,13 +198,13 @@ export async function getDeskForUser(userId: string) {
   }
 
   return {
-    reply: reply.slice(0, 8),
-    followup: followup.slice(0, 8),
-    nod: nod.slice(0, 8),
-    waiting: waiting.slice(0, 8),
-    needContact: needContact.slice(0, 8),
-    booked: booked.slice(0, 8),
-    handedOff: handedOff.slice(0, 8),
+    reply: reply.slice(0, 20),
+    followup: followup.slice(0, 20),
+    nod: nod.slice(0, 20),
+    waiting: waiting.slice(0, 20),
+    needContact: needContact.slice(0, 20),
+    booked: booked.slice(0, 20),
+    handedOff: handedOff.slice(0, 20),
     counts: {
       reply: reply.length,
       followup: followup.length,
@@ -226,6 +237,10 @@ export function serializeBrandRecord(b: {
   suggestKeep: boolean;
   decision: string | null;
   isDemo: boolean;
+  productImageUrl?: string | null;
+  productImageSource?: string | null;
+  productKeywords?: string[];
+  productNote?: string;
   draftSubject: string;
   draftBody: string;
   draftEvidence: string[];
@@ -260,6 +275,10 @@ export function serializeBrandRecord(b: {
     suggestKeep: b.suggestKeep,
     decision: b.decision,
     isDemo: b.isDemo,
+    productImageUrl: b.productImageUrl ?? null,
+    productImageSource: b.productImageSource ?? null,
+    productKeywords: b.productKeywords ?? [],
+    productNote: b.productNote ?? "",
     draftSubject: b.draftSubject,
     draftBody: b.draftBody,
     draftEvidence: b.draftEvidence,

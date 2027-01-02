@@ -9,7 +9,8 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const brandId = String(body.brandId || "");
   const decision = String(body.decision || "");
-  if (!brandId || (decision !== "keep" && decision !== "drop")) {
+  const priority = Boolean(body.priority);
+  if (!brandId || (decision !== "keep" && decision !== "drop" && decision !== "undo")) {
     return NextResponse.json({ error: "参数不对" }, { status: 400 });
   }
   const brand = await prisma.outreachBrand.findFirst({
@@ -17,14 +18,43 @@ export async function POST(req: NextRequest) {
   });
   if (!brand) return notFound();
 
+  if (decision === "undo") {
+    const updated = await prisma.outreachBrand.update({
+      where: { id: brand.id },
+      data: {
+        decision: null,
+        sendStatus: brand.sendStatus === "draft" ? "draft" : brand.sendStatus,
+      },
+    });
+    return NextResponse.json({
+      id: updated.id,
+      decision: updated.decision,
+      needContact: updated.needContact,
+      draftSubject: updated.draftSubject,
+      draftBody: updated.draftBody,
+      sendStatus: updated.sendStatus,
+      sortOrder: updated.sortOrder,
+      label: "已撤回",
+    });
+  }
+
   let draftSubject = brand.draftSubject;
   let draftBody = brand.draftBody;
   let draftEvidence = brand.draftEvidence;
   let sendStatus = brand.sendStatus;
   let contactHint = brand.contactHint;
+  let sortOrder = brand.sortOrder;
 
   if (decision === "keep") {
-    if (brand.needContact || !brand.contactHint) {
+    if (priority) {
+      const minRow = await prisma.outreachBrand.findFirst({
+        where: { runId: brand.runId },
+        orderBy: { sortOrder: "asc" },
+        select: { sortOrder: true },
+      });
+      sortOrder = Math.min(brand.sortOrder, (minRow?.sortOrder ?? 0) - 1);
+    }
+    if (brand.needContact || (!brand.contactHint && !brand.email && !brand.phone)) {
       draftSubject = "";
       draftBody = "";
       draftEvidence = [];
@@ -50,6 +80,7 @@ export async function POST(req: NextRequest) {
       draftEvidence,
       sendStatus: decision === "drop" ? "none" : sendStatus,
       contactHint,
+      sortOrder,
     },
   });
 
@@ -60,6 +91,14 @@ export async function POST(req: NextRequest) {
     draftSubject: updated.draftSubject,
     draftBody: updated.draftBody,
     sendStatus: updated.sendStatus,
-    label: decision === "keep" && updated.needContact ? "留下等补全" : decision === "keep" ? "留下" : "不留",
+    sortOrder: updated.sortOrder,
+    label:
+      decision === "keep" && priority
+        ? "优先谈"
+        : decision === "keep" && updated.needContact
+          ? "留下等补全"
+          : decision === "keep"
+            ? "留下"
+            : "不留",
   });
 }

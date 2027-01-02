@@ -78,6 +78,10 @@ export type DeskItem = {
   wechatId: string | null;
   isDemo: boolean;
   sendStatus: string;
+  productImageUrl: string | null;
+  productKeywords: string[];
+  decision: string | null;
+  sortOrder: number;
 };
 
 export type DeskPayload = {
